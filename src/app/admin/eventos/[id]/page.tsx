@@ -8,6 +8,7 @@ import NavPanel from "@/components/admin/NavPanel";
 import FormularioEvento from "@/components/admin/FormularioEvento";
 import SeccionProfesoras from "@/components/admin/SeccionProfesoras";
 import SeccionSponsorsEvento from "@/components/admin/SeccionSponsorsEvento";
+import ResumenGeneralEvento from "@/components/admin/ResumenGeneralEvento";
 import { COLUMNAS_EVENTO, filaAEvento, type Evento, type FilaEvento } from "@/lib/eventos";
 
 interface Props {
@@ -21,6 +22,12 @@ export default function PanelEventoEditar({ params }: Props) {
 
   const [evento, setEvento] = useState<Evento | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [resumenProfesoras, setResumenProfesoras] = useState<{
+    profesoras: number;
+    alumnas: number;
+    recaudado: number;
+  } | null>(null);
+  const [resumenSponsors, setResumenSponsors] = useState<{ sponsors: number; colaboradores: number } | null>(null);
 
   useEffect(() => {
     let vigente = true;
@@ -72,9 +79,10 @@ export default function PanelEventoEditar({ params }: Props) {
 
       {evento && (
         <>
+          <ResumenGeneralEvento profesoras={resumenProfesoras} sponsors={resumenSponsors} />
           <FormularioEvento evento={evento} />
-          <SeccionProfesoras eventoId={evento.id} />
-          <SeccionSponsorsEvento eventoId={evento.id} />
+          <SeccionProfesoras eventoId={evento.id} onResumen={setResumenProfesoras} />
+          <SeccionSponsorsEvento eventoId={evento.id} onResumen={setResumenSponsors} />
         </>
       )}
     </main>

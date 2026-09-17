@@ -18,6 +18,7 @@ interface FilaSponsorEvento {
 
 interface Props {
   eventoId: string;
+  onResumen?: (resumen: { sponsors: number; colaboradores: number } | null) => void;
 }
 
 /**
@@ -41,7 +42,7 @@ interface Props {
  * La tabla `sponsors_evento` no tiene ningún acceso público: solo la
  * lee/escribe este componente con el cliente autenticado.
  */
-export default function SeccionSponsorsEvento({ eventoId }: Props) {
+export default function SeccionSponsorsEvento({ eventoId, onResumen }: Props) {
   const supabase = useMemo(() => crearClienteSupabase(), []);
 
   const [sponsorsEvento, setSponsorsEvento] = useState<FilaSponsorEvento[] | null>(null);
@@ -101,6 +102,19 @@ export default function SeccionSponsorsEvento({ eventoId }: Props) {
       vigente = false;
     };
   }, [supabase, eventoId, claveRecarga]);
+
+  // Avisa el resumen (cantidad de sponsors y de sus colaboradores) hacia
+  // PanelEventoEditar, que lo combina con el de profesoras en ResumenGeneralEvento.
+  // No dispara ninguna consulta nueva: solo reporta lo que ya se cargó arriba.
+  useEffect(() => {
+    if (!onResumen) return;
+    if (sponsorsEvento === null) {
+      onResumen(null);
+      return;
+    }
+    const totalColaboradores = Object.values(cantidadColaboradores).reduce((suma, cantidad) => suma + cantidad, 0);
+    onResumen({ sponsors: sponsorsEvento.length, colaboradores: totalColaboradores });
+  }, [sponsorsEvento, cantidadColaboradores, onResumen]);
 
   const disponibles = SPONSORS.filter(
     (s) => !sponsorsEvento?.some((se) => se.nombre_sponsor === s.nombre)

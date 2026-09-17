@@ -13,6 +13,7 @@ interface FilaProfesoraEvento {
 
 interface Props {
   eventoId: string;
+  onResumen?: (resumen: { profesoras: number; alumnas: number; recaudado: number } | null) => void;
 }
 
 /** Saca acentos y pasa a minúsculas, para que la búsqueda por nombre no
@@ -38,7 +39,7 @@ function normalizarTexto(texto: string): string {
  * no tiene ningún acceso público: solo la lee/escribe este componente con
  * el cliente autenticado.
  */
-export default function SeccionProfesoras({ eventoId }: Props) {
+export default function SeccionProfesoras({ eventoId, onResumen }: Props) {
   const supabase = useMemo(() => crearClienteSupabase(), []);
 
   const [profesoras, setProfesoras] = useState<FilaProfesoraEvento[] | null>(null);
@@ -111,6 +112,18 @@ export default function SeccionProfesoras({ eventoId }: Props) {
       vigente = false;
     };
   }, [supabase, eventoId, claveRecarga]);
+
+  // Avisa el resumen (cantidad de profesoras/alumnas y lo recaudado) hacia
+  // PanelEventoEditar, que lo combina con el de sponsors en ResumenGeneralEvento.
+  // No dispara ninguna consulta nueva: solo reporta lo que ya se cargó arriba.
+  useEffect(() => {
+    if (!onResumen) return;
+    if (profesoras === null) {
+      onResumen(null);
+      return;
+    }
+    onResumen({ profesoras: profesoras.length, alumnas: resumen.totalAlumnas, recaudado: resumen.recaudado });
+  }, [profesoras, resumen, onResumen]);
 
   async function agregarProfesora(e: FormEvent) {
     e.preventDefault();
