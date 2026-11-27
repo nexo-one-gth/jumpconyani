@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { crearClienteSupabase } from "@/lib/supabase/client";
 import { NOMBRE_MARCA } from "@/lib/contacto";
@@ -11,12 +12,15 @@ import {
   cambiarActiva,
   necesitaCobro,
   obtenerAlumnas,
+  quitarCuota,
   type Alumna,
   type Suscripcion,
 } from "@/lib/alumnas";
 import { etiquetaTurno, obtenerTurnos, type Turno } from "@/lib/turnos";
 import type { Extra } from "@/lib/extras";
+import { capitalizar, nombreMes, nombreMesCorto, obtenerMeses, periodoActual, type MesAbierto } from "@/lib/meses";
 import NavPanel from "@/components/admin/NavPanel";
+import SelectorMes from "@/components/admin/SelectorMes";
 import TarjetaAlumna from "@/components/admin/alumnas/TarjetaAlumna";
 import FormularioAlumna from "@/components/admin/alumnas/FormularioAlumna";
 import FormularioPago, { type DestinoCobro } from "@/components/admin/alumnas/FormularioPago";
@@ -50,6 +54,8 @@ export default function PanelAlumnas() {
 
   const [alumnas, setAlumnas] = useState<Alumna[] | null>(null);
   const [turnos, setTurnos] = useState<Turno[]>([]);
+  const [meses, setMeses] = useState<MesAbierto[]>([]);
+  const [periodo, setPeriodo] = useState(periodoActual);
   const [error, setError] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -68,11 +74,12 @@ export default function PanelAlumnas() {
 
   useEffect(() => {
     let vigente = true;
-    Promise.all([obtenerAlumnas(supabase), obtenerTurnos(supabase)])
-      .then(([listaAlumnas, listaTurnos]) => {
+    Promise.all([obtenerAlumnas(supabase), obtenerTurnos(supabase), obtenerMeses(supabase)])
+      .then(([listaAlumnas, listaTurnos, listaMeses]) => {
         if (!vigente) return;
         setAlumnas(listaAlumnas);
         setTurnos(listaTurnos);
+        setMeses(listaMeses);
         setError(null);
       })
       .catch((e: unknown) => {
@@ -90,6 +97,8 @@ export default function PanelAlumnas() {
   }, [supabase, claveRecarga]);
 
   const turnosPorId = useMemo(() => new Map(turnos.map((t) => [t.id, t])), [turnos]);
+  const mesAbierto = meses.find((m) => m.periodo === periodo) ?? null;
+  const turnosDelMes = useMemo(() => (mesAbierto ? new Set(mesAbierto.turnoIds) : null), [mesAbierto]);
   const activas = useMemo(() => (alumnas ?? []).filter((a) => a.activa), [alumnas]);
   const bajas = useMemo(() => (alumnas ?? []).filter((a) => !a.activa), [alumnas]);
   const hayFiltro = busqueda.trim() !== "" || filtro === "para_cobrar";
@@ -98,13 +107,19 @@ export default function PanelAlumnas() {
     const texto = normalizar(busqueda.trim());
     return activas.filter((alumna) => {
       if (texto && !normalizar(alumna.nombre).includes(texto)) return false;
-      if (filtro === "para_cobrar") return necesitaCobro(calcularEstado(alumna).tipo);
+      if (filtro === "para_cobrar") return necesitaCobro(calcularEstado(alumna, periodo).tipo);
       return true;
     });
-  }, [activas, busqueda, filtro]);
+  }, [activas, busqueda, filtro, periodo]);
 
-  const { grupos, libres, sinTurno } = useMemo(() => agruparPorTurno(turnos, activas, visibles), [turnos, activas, visibles]);
-  const cantidadParaCobrar = useMemo(() => activas.filter((a) => necesitaCobro(calcularEstado(a).tipo)).length, [activas]);
+  const { grupos, libres, sinTurno, fueraDelMes } = useMemo(
+    () => agruparPorTurno(turnos, activas, visibles, turnosDelMes),
+    [turnos, activas, visibles, turnosDelMes]
+  );
+  const cantidadParaCobrar = useMemo(
+    () => activas.filter((a) => necesitaCobro(calcularEstado(a, periodo).tipo)).length,
+    [activas, periodo]
+  );
 
   async function ejecutar(accion: () => Promise<void>, textoOk: string) {
     setOcupado(true);
@@ -126,15 +141,22 @@ export default function PanelAlumnas() {
     ejecutar(() => anularPago(supabase, pagoId), "Pago borrado.");
   }
 
+  function alQuitarCuota(alumna: Alumna, cuotaId: string, detalle: string) {
+    if (!confirm(`¿No cobrarle a ${alumna.nombre} ${detalle}? Se saca la cuota (por ejemplo, si ese mes no viene).`)) return;
+    ejecutar(() => quitarCuota(supabase, cuotaId), `Listo: a ${alumna.nombre} no se le cobra ${detalle}.`);
+  }
+
   function tarjeta(alumna: Alumna, suscripcion?: Suscripcion) {
     return (
       <TarjetaAlumna
         key={alumna.id + (suscripcion?.id ?? "")}
         alumna={alumna}
         suscripcion={suscripcion}
+        periodo={periodo}
         turnosPorId={turnosPorId}
         ocupado={ocupado}
         onCobrar={(destino) => setCobrando({ alumna, destino })}
+        onQuitarCuota={(cuotaId, detalle) => alQuitarCuota(alumna, cuotaId, detalle)}
         onEditar={() => setEditando(alumna)}
         onDarDeBaja={() => setDandoDeBaja(alumna)}
         onReactivar={() => ejecutar(() => cambiarActiva(supabase, alumna.id, true), `${alumna.nombre} volvió a estar activa.`)}
@@ -179,6 +201,18 @@ export default function PanelAlumnas() {
       </div>
 
       <NavPanel actual="alumnas" />
+
+      <SelectorMes periodo={periodo} onCambiar={setPeriodo} detalle={mesAbierto ? "Abierto" : "Sin abrir"} />
+
+      {alumnas !== null && !mesAbierto && (
+        <p className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+          {capitalizar(nombreMes(periodo))} todavía no está abierto: las cuotas del mes se generan cuando lo abrís en{" "}
+          <Link href="/admin/turnos" className="font-semibold underline">
+            Turnos
+          </Link>
+          . Igual podés cobrar: la cuota se crea en el momento.
+        </p>
+      )}
 
       <input
         type="search"
@@ -250,6 +284,12 @@ export default function PanelAlumnas() {
           </SeccionLista>
         )}
 
+        {fueraDelMes.length > 0 && (
+          <SeccionLista titulo={`Sus turnos no se dan en ${nombreMesCorto(periodo)}`} detalle="No se les cobra este mes">
+            {fueraDelMes.map((alumna) => tarjeta(alumna))}
+          </SeccionLista>
+        )}
+
         {sinTurno.length > 0 && (
           <SeccionLista titulo="Sin turno asignado" detalle="Editalas y elegí un turno" alerta>
             {sinTurno.map((alumna) => tarjeta(alumna))}
@@ -300,6 +340,7 @@ export default function PanelAlumnas() {
         <FormularioPago
           supabase={supabase}
           alumna={cobrando.alumna}
+          periodo={periodo}
           turnosPorId={turnosPorId}
           destinoInicial={cobrando.destino}
           onCerrar={() => setCobrando(null)}

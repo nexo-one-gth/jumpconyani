@@ -7,6 +7,7 @@ const ESTILOS: Record<TipoEstado, string> = {
   debe_extras: "bg-orange-50 text-orange-700",
   vencida: "bg-red-50 text-marca-rojo",
   sin_pagos: "bg-zinc-100 text-zinc-600",
+  sin_cuota: "bg-zinc-100 text-zinc-500",
   libre: "bg-marca-rosa/30 text-marca-negro",
 };
 

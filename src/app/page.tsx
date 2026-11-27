@@ -5,10 +5,8 @@ import Hero from "@/components/Hero";
 import MapaZona from "@/components/MapaZona";
 import QueEsJumping from "@/components/QueEsJumping";
 import MenuSecciones from "@/components/MenuSecciones";
-import SeccionPaquetes from "@/components/SeccionPaquetes";
 import SeccionSponsors from "@/components/SeccionSponsors";
 import SeccionTienda from "@/components/SeccionTienda";
-import SelectorHorarios from "@/components/SelectorHorarios";
 import ListaEventos from "@/components/eventos/ListaEventos";
 
 // Hero, SeccionTienda y ListaEventos leen contenido editable desde
@@ -23,8 +21,6 @@ export default function Home() {
       <Header menu={<MenuSecciones />} />
       <main className="flex-1 pb-4">
         <Hero />
-        <SelectorHorarios />
-        <SeccionPaquetes />
         <ListaEventos />
         <QueEsJumping />
         <SeccionTienda />

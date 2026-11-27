@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
+  cuotasPendientes,
   estadoSuscripcion,
   formatearFechaCorta,
   formatearPesos,
@@ -11,7 +12,6 @@ import {
   parsearPesos,
   registrarPagoClase,
   registrarPagoCuota,
-  sumarDias,
   suscripcionesACobrar,
   type Alumna,
   type MedioPago,
@@ -20,6 +20,7 @@ import {
 } from "@/lib/alumnas";
 import { registrarPagoExtra, type Extra } from "@/lib/extras";
 import { etiquetaTurno, type Turno } from "@/lib/turnos";
+import { capitalizar, nombreMesCorto, sumarMeses } from "@/lib/meses";
 import HojaInferior from "./HojaInferior";
 import CamposPago from "./CamposPago";
 import InsigniaEstado from "./InsigniaEstado";
@@ -34,53 +35,79 @@ function claveDestino(destino: DestinoCobro): string {
 }
 
 /**
- * Cobro de la cuota de una suscripción:
- * - Le queda saldo de la cuota actual → el pago se descuenta de ese saldo.
- * - No debe nada (o no tiene cuotas) → abre una cuota nueva de 30 días. Si
- *   renueva antes de que se le venza, la nueva arranca cuando vence la
- *   anterior (no pierde días); si renueva tarde, arranca el día que paga.
+ * Meses que se le pueden cobrar a una suscripción, del más viejo al más nuevo:
+ * los que debe (hasta el mes que se mira), el mes que se mira si todavía no
+ * tiene cuota, y el siguiente si todavía no lo pagó (pago adelantado).
+ */
+function mesesParaCobrar(suscripcion: Suscripcion, periodo: string): string[] {
+  const meses = new Set(cuotasPendientes(suscripcion, periodo).map((c) => c.periodo));
+  if (suscripcion.activa) {
+    for (const mes of [periodo, sumarMeses(periodo, 1)]) {
+      const cuota = suscripcion.cuotas.find((c) => c.periodo === mes);
+      if (!cuota || cuota.saldo > 0) meses.add(mes);
+    }
+  }
+  return [...meses].sort();
+}
+
+/**
+ * Cobro de la cuota de un mes. Viene elegido el mes más viejo que debe. Si
+ * la cuota de ese mes todavía no existe (mes sin abrir o pago adelantado), la
+ * base la crea con el monto que diga acá. El monto de la cuota se puede
+ * ajustar (por ejemplo, si arrancó a mitad de mes).
  */
 function CobroCuota({
   supabase,
   suscripcion,
+  periodo,
   onRegistrado,
 }: {
   supabase: SupabaseClient;
   suscripcion: Suscripcion;
+  periodo: string;
   onRegistrado: () => void;
 }) {
-  const cuotaAnterior = suscripcion.cuotas[0] ?? null;
-  const cuotaConSaldo = cuotaAnterior && cuotaAnterior.saldo > 0 ? cuotaAnterior : null;
-  const abreCuotaNueva = !cuotaConSaldo;
+  const meses = mesesParaCobrar(suscripcion, periodo);
+  const [mes, setMes] = useState(meses[0] ?? periodo);
+  const cuota = suscripcion.cuotas.find((c) => c.periodo === mes) ?? null;
+  const pagado = cuota?.pagado ?? 0;
+  const montoCuotaInicial = cuota?.monto ?? suscripcion.monto;
 
   const [fechaPago, setFechaPago] = useState(hoyISO());
-  const [montoCuota, setMontoCuota] = useState(String(suscripcion.monto));
-  const [monto, setMonto] = useState(String(cuotaConSaldo ? cuotaConSaldo.saldo : suscripcion.monto));
+  const [montoCuota, setMontoCuota] = useState(String(montoCuotaInicial));
+  const [monto, setMonto] = useState(String(montoCuotaInicial - pagado));
   const [medio, setMedio] = useState<MedioPago>("efectivo");
-  const [desdeElegido, setDesdeElegido] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const desdeSugerido = cuotaAnterior && cuotaAnterior.vence >= fechaPago ? cuotaAnterior.vence : fechaPago;
-  const vigenteDesde = desdeElegido ?? desdeSugerido;
   const montoNumero = parsearPesos(monto);
   const montoCuotaNumero = parsearPesos(montoCuota);
-  const quedaDebiendo = abreCuotaNueva ? montoCuotaNumero - montoNumero : cuotaConSaldo.saldo - montoNumero;
+  const quedaDebiendo = montoCuotaNumero - pagado - montoNumero;
+
+  function elegirMes(nuevo: string) {
+    const c = suscripcion.cuotas.find((x) => x.periodo === nuevo) ?? null;
+    const montoNuevo = c?.monto ?? suscripcion.monto;
+    setMes(nuevo);
+    setMontoCuota(String(montoNuevo));
+    setMonto(String(montoNuevo - (c?.pagado ?? 0)));
+    setError(null);
+  }
 
   async function guardar(evento: FormEvent) {
     evento.preventDefault();
     setError(null);
     if (montoNumero <= 0) return setError("Poné cuánto pagó.");
-    if (abreCuotaNueva && montoCuotaNumero <= 0) return setError("Poné cuánto es la cuota del mes.");
+    if (montoCuotaNumero <= 0) return setError("Poné cuánto es la cuota del mes.");
+    if (montoCuotaNumero < pagado) return setError(`Ya pagó ${formatearPesos(pagado)}: la cuota no puede ser menor.`);
     if (quedaDebiendo < 0) return setError("Pagó más de lo que debía. Revisá el monto.");
     setGuardando(true);
     try {
       await registrarPagoCuota(supabase, suscripcion.id, {
+        periodo: mes,
         monto: montoNumero,
         fechaPago,
         medio,
-        vigenteDesde: abreCuotaNueva ? vigenteDesde : null,
-        montoCuota: abreCuotaNueva ? montoCuotaNumero : null,
+        montoCuota: montoCuotaNumero !== montoCuotaInicial || !cuota ? montoCuotaNumero : null,
       });
       onRegistrado();
     } catch (e) {
@@ -89,30 +116,61 @@ function CobroCuota({
     }
   }
 
+  if (meses.length === 0) {
+    return <p className="rounded-xl bg-zinc-50 p-3 text-sm text-zinc-600">No tiene cuotas para cobrar en este turno.</p>;
+  }
+
   return (
     <form onSubmit={guardar} className="flex flex-col gap-4">
-      {cuotaConSaldo && (
+      {meses.length > 1 && (
+        <fieldset className="flex flex-col gap-1">
+          <legend className="mb-1 text-sm font-medium text-zinc-700">Mes</legend>
+          <div className="flex flex-wrap gap-2">
+            {meses.map((m) => {
+              const c = suscripcion.cuotas.find((x) => x.periodo === m);
+              const debe = c && c.saldo > 0 && m < periodo;
+              return (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => elegirMes(m)}
+                  aria-pressed={m === mes}
+                  className={[
+                    "flex h-11 items-center justify-center rounded-full px-4 text-sm font-medium",
+                    m === mes ? "bg-marca-negro text-white" : debe ? "border border-red-200 text-marca-rojo" : "border border-zinc-300 text-zinc-600",
+                  ].join(" ")}
+                >
+                  {capitalizar(nombreMesCorto(m))}
+                </button>
+              );
+            })}
+          </div>
+        </fieldset>
+      )}
+
+      {cuota && pagado > 0 && (
         <p className="rounded-xl bg-orange-50 p-3 text-sm text-orange-800">
-          Le quedan {formatearPesos(cuotaConSaldo.saldo)} de la cuota que vence el {formatearFechaCorta(cuotaConSaldo.vence)}.
+          Ya pagó {formatearPesos(pagado)} de la cuota de {nombreMesCorto(mes)}: le quedan {formatearPesos(cuota.saldo)}.
         </p>
       )}
 
-      {abreCuotaNueva && (
-        <label className="flex flex-col gap-1 text-sm font-medium text-zinc-700">
-          Cuota del mes
-          <input
-            inputMode="numeric"
-            value={montoCuota}
-            onChange={(e) => {
-              const valor = e.target.value.replace(/[^\d]/g, "");
-              // Si el monto pagado venía igual a la cuota, lo acompaña.
-              if (monto === montoCuota) setMonto(valor);
-              setMontoCuota(valor);
-            }}
-            className="h-11 rounded-xl border border-zinc-300 px-3 text-base font-normal"
-          />
-        </label>
-      )}
+      <label className="flex flex-col gap-1 text-sm font-medium text-zinc-700">
+        Cuota de {nombreMesCorto(mes)}
+        <input
+          inputMode="numeric"
+          value={montoCuota}
+          onChange={(e) => {
+            const valor = e.target.value.replace(/[^\d]/g, "");
+            // Si el monto pagado venía igual a lo que faltaba, lo acompaña.
+            if (parsearPesos(monto) === parsearPesos(montoCuota) - pagado) setMonto(String(Math.max(0, parsearPesos(valor) - pagado)));
+            setMontoCuota(valor);
+          }}
+          className="h-11 rounded-xl border border-zinc-300 px-3 text-base font-normal"
+        />
+        <span className="text-xs font-normal text-zinc-500">
+          Vence el {formatearFechaCorta(cuota?.vence ?? mes.slice(0, 8) + "10")}. Si arrancó a mitad de mes, cambiá el monto acá.
+        </span>
+      </label>
 
       <CamposPago
         monto={monto}
@@ -123,22 +181,6 @@ function CobroCuota({
         onFechaPago={setFechaPago}
         quedaDebiendo={quedaDebiendo}
       />
-
-      {abreCuotaNueva && (
-        <label className="flex flex-col gap-1 text-sm font-medium text-zinc-700">
-          La cuota corre desde
-          <input
-            type="date"
-            required
-            value={vigenteDesde}
-            onChange={(e) => setDesdeElegido(e.target.value)}
-            className="h-11 rounded-xl border border-zinc-300 bg-white px-3 text-base font-normal"
-          />
-          <span className="text-xs font-normal text-zinc-500">
-            Vence el {formatearFechaCorta(sumarDias(vigenteDesde, 30))} (30 días).
-          </span>
-        </label>
-      )}
 
       <PieFormulario error={error} guardando={guardando} montoNumero={montoNumero} />
     </form>
@@ -228,6 +270,7 @@ function PieFormulario({ error, guardando, montoNumero }: { error: string | null
 export default function FormularioPago({
   supabase,
   alumna,
+  periodo,
   turnosPorId,
   destinoInicial,
   onCerrar,
@@ -235,12 +278,13 @@ export default function FormularioPago({
 }: {
   supabase: SupabaseClient;
   alumna: Alumna;
+  periodo: string; // mes que se está mirando
   turnosPorId: Map<string, Turno>;
   destinoInicial?: DestinoCobro;
   onCerrar: () => void;
   onRegistrado: () => void;
 }) {
-  const suscripciones = alumna.modalidad === "mensual" ? suscripcionesACobrar(alumna) : [];
+  const suscripciones = alumna.modalidad === "mensual" ? suscripcionesACobrar(alumna, periodo) : [];
   const extrasConSaldo = alumna.extras.filter((e) => e.saldo > 0);
 
   const opciones: { destino: DestinoCobro; titulo: string; estado: { tipo: TipoEstado; texto: string } }[] = [
@@ -249,7 +293,7 @@ export default function FormularioPago({
       return {
         destino: { tipo: "cuota" as const, suscripcionId: s.id },
         titulo: `Cuota ${turno ? etiquetaTurno(turno) : ""}`.trim(),
-        estado: estadoSuscripcion(s),
+        estado: estadoSuscripcion(s, periodo),
       };
     }),
     ...extrasConSaldo.map((e) => ({
@@ -306,7 +350,7 @@ export default function FormularioPago({
       {elegida && (
         <div key={claveDestino(elegida)}>
           {elegida.tipo === "cuota" && suscripcionElegida && (
-            <CobroCuota supabase={supabase} suscripcion={suscripcionElegida} onRegistrado={onRegistrado} />
+            <CobroCuota supabase={supabase} suscripcion={suscripcionElegida} periodo={periodo} onRegistrado={onRegistrado} />
           )}
           {elegida.tipo === "extra" && extraElegido && (
             <CobroSimple supabase={supabase} alumna={alumna} extra={extraElegido} onRegistrado={onRegistrado} />

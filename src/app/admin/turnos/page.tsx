@@ -5,34 +5,153 @@ import { crearClienteSupabase } from "@/lib/supabase/client";
 import { NOMBRE_MARCA } from "@/lib/contacto";
 import { formatearPesos, obtenerAlumnas, ocupacionTurno, type Alumna } from "@/lib/alumnas";
 import { etiquetaTurno, obtenerTurnos, type Turno } from "@/lib/turnos";
+import {
+  abrirMes,
+  capitalizar,
+  habilitarTurnoMes,
+  nombreMes,
+  nombreMesCorto,
+  obtenerMeses,
+  periodoActual,
+  type MesAbierto,
+} from "@/lib/meses";
 import NavPanel from "@/components/admin/NavPanel";
+import SelectorMes from "@/components/admin/SelectorMes";
 import FormularioTurno from "@/components/admin/turnos/FormularioTurno";
 
-function FilaTurno({ turno, ocupacion, onEditar }: { turno: Turno; ocupacion: number; onEditar: () => void }) {
+function DatosTurno({ turno }: { turno: Turno }) {
   return (
-    <li className="border-b border-zinc-100 last:border-b-0">
-      <button type="button" onClick={onEditar} className="flex min-h-14 w-full items-center justify-between gap-3 py-2 text-left">
-        <span className="flex flex-col">
-          <span className="text-base font-medium text-marca-negro">{etiquetaTurno(turno)}</span>
-          <span className="text-xs text-zinc-500">
-            {turno.precio ? `${formatearPesos(turno.precio)} por mes` : <span className="font-semibold text-orange-700">Sin precio cargado</span>}
-          </span>
-        </span>
-        <span className={`shrink-0 text-sm font-medium ${ocupacion >= turno.cupo ? "text-marca-rojo" : "text-zinc-600"}`}>
-          {turno.activo ? `${ocupacion}/${turno.cupo}` : "No se da"}
-        </span>
+    <span className="flex min-w-0 flex-col">
+      <span className="text-base font-medium text-marca-negro">{etiquetaTurno(turno)}</span>
+      <span className="text-xs text-zinc-500">
+        {turno.precio ? `${formatearPesos(turno.precio)} por mes` : <span className="font-semibold text-orange-700">Sin precio cargado</span>}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * Un turno en un mes abierto: tocando el nombre se edita (precio, cupo, días);
+ * el botón de la derecha lo habilita o deshabilita solo en ese mes.
+ */
+function FilaTurnoMes({
+  turno,
+  ocupacion,
+  seDa,
+  ocupado,
+  onEditar,
+  onCambiarSeDa,
+}: {
+  turno: Turno;
+  ocupacion: number;
+  seDa: boolean;
+  ocupado: boolean;
+  onEditar: () => void;
+  onCambiarSeDa: () => void;
+}) {
+  return (
+    <li className="flex items-center gap-2 border-b border-zinc-100 py-2 last:border-b-0">
+      <button type="button" onClick={onEditar} className={`flex min-h-12 min-w-0 flex-1 items-center text-left ${seDa ? "" : "opacity-50"}`}>
+        <DatosTurno turno={turno} />
+      </button>
+      <span className={`shrink-0 text-sm font-medium ${ocupacion >= turno.cupo ? "text-marca-rojo" : "text-zinc-600"}`}>
+        {ocupacion}/{turno.cupo}
+      </span>
+      <button
+        type="button"
+        onClick={onCambiarSeDa}
+        disabled={ocupado}
+        aria-pressed={seDa}
+        className={[
+          "flex h-11 w-24 shrink-0 items-center justify-center rounded-full text-sm font-semibold disabled:opacity-60",
+          seDa ? "bg-marca-negro text-white" : "border border-zinc-300 text-zinc-500",
+        ].join(" ")}
+      >
+        {seDa ? "Se da" : "No se da"}
       </button>
     </li>
   );
 }
 
-/** Grilla de turnos de cobros: Yani la ajusta mes a mes (cupo, precio, días y horario). */
+/** Mes sin abrir: Yani elige qué turnos se dan y lo abre (se generan las cuotas). */
+function AbrirMes({
+  periodo,
+  turnos,
+  sugeridos,
+  ocupado,
+  onAbrir,
+  onEditar,
+}: {
+  periodo: string;
+  turnos: Turno[];
+  sugeridos: string[];
+  ocupado: boolean;
+  onAbrir: (turnoIds: string[]) => void;
+  onEditar: (turno: Turno) => void;
+}) {
+  const [elegidos, setElegidos] = useState<string[]>(sugeridos);
+  const sinPrecio = turnos.filter((t) => elegidos.includes(t.id) && !t.precio).length;
+
+  function alternar(id: string) {
+    setElegidos((actual) => (actual.includes(id) ? actual.filter((x) => x !== id) : [...actual, id]));
+  }
+
+  return (
+    <section className="mt-4 rounded-2xl border border-zinc-200 p-3">
+      <h2 className="text-sm font-semibold text-marca-negro">¿Qué turnos se dan en {nombreMesCorto(periodo)}?</h2>
+      <p className="mt-1 text-xs text-zinc-500">
+        Al abrir el mes se le genera la cuota a cada alumna de estos turnos (vence el día 10). Después podés sumar o sacar turnos.
+      </p>
+      <ul className="mt-2">
+        {turnos.map((turno) => (
+          <li key={turno.id} className="flex items-center gap-2 border-b border-zinc-100 py-1 last:border-b-0">
+            <label className="flex min-h-12 min-w-0 flex-1 items-center gap-3">
+              <input
+                type="checkbox"
+                checked={elegidos.includes(turno.id)}
+                onChange={() => alternar(turno.id)}
+                className="h-5 w-5 shrink-0"
+              />
+              <DatosTurno turno={turno} />
+            </label>
+            <button type="button" onClick={() => onEditar(turno)} className="h-11 shrink-0 px-2 text-sm text-marca-rojo underline">
+              Editar
+            </button>
+          </li>
+        ))}
+      </ul>
+      {sinPrecio > 0 && (
+        <p className="mt-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+          {sinPrecio === 1 ? "Un turno elegido no tiene precio" : `${sinPrecio} turnos elegidos no tienen precio`}. No frena nada: la
+          cuota sale de lo que paga cada alumna, pero conviene cargarlo.
+        </p>
+      )}
+      <button
+        type="button"
+        disabled={ocupado || elegidos.length === 0}
+        onClick={() => onAbrir(elegidos)}
+        className="mt-3 flex h-12 w-full items-center justify-center rounded-full bg-marca-rosa text-base font-semibold text-marca-negro disabled:opacity-60"
+      >
+        {ocupado ? "Abriendo…" : `Abrir ${nombreMesCorto(periodo)}`}
+      </button>
+    </section>
+  );
+}
+
+/**
+ * Turnos por mes. Cada mes se abre eligiendo qué turnos se dan; en un mes
+ * abierto cada turno se puede habilitar o deshabilitar. El precio, el cupo y
+ * los días son del turno (valen para todos los meses).
+ */
 export default function PanelTurnos() {
   const supabase = useMemo(() => crearClienteSupabase(), []);
   const [turnos, setTurnos] = useState<Turno[] | null>(null);
   const [alumnas, setAlumnas] = useState<Alumna[]>([]);
+  const [meses, setMeses] = useState<MesAbierto[]>([]);
+  const [periodo, setPeriodo] = useState(periodoActual);
   const [error, setError] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
+  const [ocupado, setOcupado] = useState(false);
   const [editando, setEditando] = useState<Turno | "nuevo" | null>(null);
   const [verInactivos, setVerInactivos] = useState(false);
   const [claveRecarga, setClaveRecarga] = useState(0);
@@ -40,11 +159,12 @@ export default function PanelTurnos() {
 
   useEffect(() => {
     let vigente = true;
-    Promise.all([obtenerTurnos(supabase), obtenerAlumnas(supabase)])
-      .then(([listaTurnos, listaAlumnas]) => {
+    Promise.all([obtenerTurnos(supabase), obtenerAlumnas(supabase), obtenerMeses(supabase)])
+      .then(([listaTurnos, listaAlumnas, listaMeses]) => {
         if (!vigente) return;
         setTurnos(listaTurnos);
         setAlumnas(listaAlumnas);
+        setMeses(listaMeses);
         setError(null);
       })
       .catch((e: unknown) => {
@@ -59,32 +179,100 @@ export default function PanelTurnos() {
 
   const activos = (turnos ?? []).filter((t) => t.activo);
   const inactivos = (turnos ?? []).filter((t) => !t.activo);
-  const sinPrecio = activos.filter((t) => !t.precio).length;
+  const mesAbierto = meses.find((m) => m.periodo === periodo) ?? null;
+  // Para abrir un mes se sugieren los turnos del último mes abierto antes que este (o todos, si no hay).
+  const mesAnterior = [...meses].reverse().find((m) => m.periodo < periodo) ?? null;
+  const sugeridos = mesAnterior
+    ? activos.filter((t) => mesAnterior.turnoIds.includes(t.id)).map((t) => t.id)
+    : activos.map((t) => t.id);
+
+  async function ejecutar(accion: () => Promise<string>) {
+    setOcupado(true);
+    setError(null);
+    setAviso(null);
+    try {
+      setAviso(await accion());
+      recargar();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo completar la acción.");
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  function alAbrir(turnoIds: string[]) {
+    ejecutar(async () => {
+      const cuotas = await abrirMes(supabase, periodo, turnoIds);
+      return `${capitalizar(nombreMes(periodo))} abierto. ${cuotas === 1 ? "Se generó 1 cuota" : `Se generaron ${cuotas} cuotas`}.`;
+    });
+  }
+
+  function alCambiarSeDa(turno: Turno, seDa: boolean) {
+    const mes = nombreMesCorto(periodo);
+    if (seDa && !confirm(`¿${etiquetaTurno(turno)} no se da en ${mes}? Se sacan las cuotas de ${mes} de sus alumnas (si alguna ya pagó, no se puede).`)) {
+      return;
+    }
+    ejecutar(async () => {
+      const cuotas = await habilitarTurnoMes(supabase, periodo, turno.id, !seDa);
+      if (seDa) return `${etiquetaTurno(turno)} no se da en ${mes}.${cuotas > 0 ? ` Se sacaron ${cuotas} cuota(s).` : ""}`;
+      return `${etiquetaTurno(turno)} se da en ${mes}.${cuotas > 0 ? ` Se generaron ${cuotas} cuota(s).` : ""}`;
+    });
+  }
 
   return (
     <main className="min-h-full px-4 pb-28 pt-6">
       <h1 className="font-titulo text-xl uppercase text-marca-negro">Panel de {NOMBRE_MARCA}</h1>
-      <p className="text-sm text-zinc-500">Turnos: la grilla con cupo y precio</p>
+      <p className="text-sm text-zinc-500">Turnos: qué se da cada mes, con cupo y precio</p>
 
       <NavPanel actual="turnos" />
 
+      <SelectorMes
+        periodo={periodo}
+        onCambiar={(p) => {
+          setPeriodo(p);
+          setAviso(null);
+          setError(null);
+        }}
+        detalle={mesAbierto ? `Abierto · ${mesAbierto.turnoIds.length} turnos` : "Sin abrir"}
+      />
+
       {error && <p className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-marca-rojo">{error}</p>}
       {aviso && <p className="mt-4 rounded-xl bg-green-50 p-3 text-sm text-green-700">{aviso}</p>}
-      {sinPrecio > 0 && (
-        <p className="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
-          {sinPrecio === 1 ? "Hay 1 turno sin precio" : `Hay ${sinPrecio} turnos sin precio`}. Tocalo para cargarlo: es lo que se
-          precarga al sumar una alumna.
-        </p>
-      )}
 
       {turnos === null && <p className="mt-6 text-sm text-zinc-500">Cargando…</p>}
 
-      {turnos !== null && (
+      {turnos !== null && activos.length === 0 && (
+        <p className="mt-4 rounded-xl bg-zinc-50 p-4 text-sm text-zinc-500">Todavía no hay turnos. Creá el primero.</p>
+      )}
+
+      {turnos !== null && activos.length > 0 && !mesAbierto && (
+        <AbrirMes
+          key={periodo + sugeridos.join()}
+          periodo={periodo}
+          turnos={activos}
+          sugeridos={sugeridos}
+          ocupado={ocupado}
+          onAbrir={alAbrir}
+          onEditar={setEditando}
+        />
+      )}
+
+      {turnos !== null && mesAbierto && (
         <ul className="mt-4 rounded-2xl border border-zinc-200 px-3">
-          {activos.length === 0 && <li className="py-3 text-sm text-zinc-500">Todavía no hay turnos. Creá el primero.</li>}
-          {activos.map((turno) => (
-            <FilaTurno key={turno.id} turno={turno} ocupacion={ocupacionTurno(turno, alumnas)} onEditar={() => setEditando(turno)} />
-          ))}
+          {activos.map((turno) => {
+            const seDa = mesAbierto.turnoIds.includes(turno.id);
+            return (
+              <FilaTurnoMes
+                key={turno.id}
+                turno={turno}
+                ocupacion={ocupacionTurno(turno, alumnas)}
+                seDa={seDa}
+                ocupado={ocupado}
+                onEditar={() => setEditando(turno)}
+                onCambiarSeDa={() => alCambiarSeDa(turno, seDa)}
+              />
+            );
+          })}
         </ul>
       )}
 
@@ -101,7 +289,11 @@ export default function PanelTurnos() {
           {verInactivos && (
             <ul className="rounded-2xl border border-zinc-200 px-3">
               {inactivos.map((turno) => (
-                <FilaTurno key={turno.id} turno={turno} ocupacion={0} onEditar={() => setEditando(turno)} />
+                <li key={turno.id} className="border-b border-zinc-100 last:border-b-0">
+                  <button type="button" onClick={() => setEditando(turno)} className="flex min-h-14 w-full items-center py-2 text-left">
+                    <DatosTurno turno={turno} />
+                  </button>
+                </li>
               ))}
             </ul>
           )}

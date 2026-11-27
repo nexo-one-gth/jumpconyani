@@ -10,7 +10,8 @@ import HojaInferior from "@/components/admin/alumnas/HojaInferior";
 /**
  * Crear o editar un turno: días, horario, cupo y precio. Si se cambia el
  * precio de un turno que ya tiene alumnas, ofrece actualizarles el monto
- * (corre desde su próxima cuota; solo a las que pagaban el precio anterior).
+ * (cambian sus cuotas sin pagar desde el mes en curso; solo a las que pagaban
+ * el precio anterior). Qué turnos se dan cada mes se elige en la lista, no acá.
  */
 export default function FormularioTurno({
   supabase,
@@ -133,7 +134,7 @@ export default function FormularioTurno({
             />
             <span>
               Actualizar también a {alumnasConPrecioAnterior.length === 1 ? "la alumna" : `las ${alumnasConPrecioAnterior.length} alumnas`} que
-              pagan {formatearPesos(turno!.precio!)}. Corre desde su próxima cuota; las que tienen otro precio no cambian.
+              pagan {formatearPesos(turno!.precio!)}. Cambian sus cuotas sin pagar desde este mes; las que tienen otro precio no cambian.
             </span>
           </label>
         )}
@@ -141,7 +142,7 @@ export default function FormularioTurno({
         {turno && (
           <label className="flex min-h-11 items-center gap-3 text-sm text-zinc-700">
             <input type="checkbox" checked={activo} onChange={(e) => setActivo(e.target.checked)} className="h-5 w-5" />
-            Se sigue dando (si lo apagás, deja de aparecer pero no se pierde nada)
+            Sigue en la grilla (si lo apagás sale de todos los meses que vienen; no se pierde nada)
           </label>
         )}
 

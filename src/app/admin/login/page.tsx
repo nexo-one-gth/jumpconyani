@@ -30,7 +30,7 @@ export default function LoginAdmin() {
       return;
     }
 
-    router.push("/admin");
+    router.push("/admin/alumnas");
     router.refresh();
   }
 

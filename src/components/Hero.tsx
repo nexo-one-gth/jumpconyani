@@ -20,16 +20,10 @@ export default async function Hero() {
 
       <div className="mt-6 flex flex-col gap-3">
         <a
-          href="#horarios"
-          className="flex h-12 w-full items-center justify-center rounded-full bg-marca-rosa px-5 text-base font-semibold text-marca-negro active:bg-marca-rosa/80"
-        >
-          Ver horarios y reservar
-        </a>
-        <a
           href={linkWhatsapp("Hola Yani! Quiero más info sobre las clases de Jumping.")}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex h-12 w-full items-center justify-center gap-2 rounded-full border border-marca-negro px-5 text-base font-semibold text-marca-negro active:bg-marca-negro/5"
+          className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-marca-rosa px-5 text-base font-semibold text-marca-negro active:bg-marca-rosa/80"
         >
           <IconoWhatsapp />
           Consultar por WhatsApp

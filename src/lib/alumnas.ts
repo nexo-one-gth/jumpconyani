@@ -6,19 +6,24 @@
 // - `turnos`: la grilla fija (ver src/lib/turnos.ts).
 // - `suscripciones`: a qué turno va cada alumna mensual, qué días y cuánto
 //   paga por mes. Una alumna puede tener varias y cada una vence por separado.
-// - `cuotas`: cada período de 30 días de una suscripción. Una cuota puede
-//   tener varios pagos (parciales); lo que falta es el saldo.
+// - `cuotas`: la cuota de una suscripción en un mes calendario (ver
+//   src/lib/meses.ts). Se generan al abrir el mes. Una cuota puede tener
+//   varios pagos (parciales); lo que falta es el saldo. Vence el día 10.
 // - `extras`: eventos e indumentaria (ver src/lib/extras.ts).
 // - `pagos`: todo lo que entra (cuotas, extras y clases sueltas).
 //
+// El estado de cobro siempre se calcula para un mes (el que Yani está mirando):
+// la cuota de ese mes más lo que haya quedado debiendo de meses anteriores.
+//
 // Guardar y cobrar se hace con funciones de la base (`guardar_alumna`,
-// `registrar_pago_cuota`, `registrar_pago_clase`, `anular_pago`) para que
+// `registrar_pago_cuota`, `registrar_pago_clase`, `quitar_cuota`, `anular_pago`) para que
 // todo se guarde junto y los montos y el cupo se validen del lado del servidor.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { mensajeDeError } from "@/lib/errores";
 import { abreviarDias, etiquetaTurno, type Turno } from "@/lib/turnos";
 import type { Extra, TipoExtra } from "@/lib/extras";
+import { nombreMesCorto } from "@/lib/meses";
 
 export type Modalidad = "mensual" | "libre";
 export type MedioPago = "efectivo" | "transferencia";
@@ -34,8 +39,8 @@ export interface Pago {
 
 export interface Cuota {
   id: string;
-  vigenteDesde: string;
-  vence: string;
+  periodo: string; // "2026-12-01"
+  vence: string; // "2026-12-10"
   monto: number;
   pagado: number;
   saldo: number;
@@ -47,7 +52,7 @@ export interface Suscripcion {
   dias: string[];
   monto: number;
   activa: boolean;
-  cuotas: Cuota[]; // de la más nueva a la más vieja
+  cuotas: Cuota[]; // de la más nueva a la más vieja (por mes)
 }
 
 export interface Alumna {
@@ -64,7 +69,15 @@ export interface Alumna {
   pagos: Pago[]; // del más nuevo al más viejo
 }
 
-export type TipoEstado = "al_dia" | "por_vencer" | "debe_saldo" | "vencida" | "sin_pagos" | "debe_extras" | "libre";
+export type TipoEstado =
+  | "al_dia"
+  | "por_vencer"
+  | "debe_saldo"
+  | "vencida"
+  | "sin_pagos"
+  | "sin_cuota"
+  | "debe_extras"
+  | "libre";
 
 export interface EstadoCobro {
   tipo: TipoEstado;
@@ -72,11 +85,8 @@ export interface EstadoCobro {
   cuotaActual: Cuota | null;
 }
 
-/** Días antes del vencimiento en que la cuota pasa a "por vencer". */
-export const DIAS_AVISO_VENCIMIENTO = 5;
-
 /** Del más grave al más tranquilo: el estado general de una alumna es el peor de los suyos. */
-const GRAVEDAD: TipoEstado[] = ["vencida", "debe_saldo", "debe_extras", "sin_pagos", "por_vencer", "al_dia", "libre"];
+const GRAVEDAD: TipoEstado[] = ["vencida", "debe_saldo", "debe_extras", "sin_pagos", "por_vencer", "sin_cuota", "al_dia", "libre"];
 
 const ESTADOS_PARA_COBRAR: TipoEstado[] = ["vencida", "debe_saldo", "debe_extras", "sin_pagos", "por_vencer"];
 
@@ -125,42 +135,56 @@ export function parsearPesos(texto: string): number {
 
 // ---------- Estado de cobro ----------
 
-/** Estado de una suscripción según su última cuota. */
-export function estadoSuscripcion(suscripcion: Suscripcion, hoy: string = hoyISO()): EstadoCobro {
-  const cuotaActual = suscripcion.cuotas[0] ?? null;
-  if (!cuotaActual) {
-    return { tipo: "sin_pagos", texto: "Sin pagos cargados", cuotaActual: null };
-  }
-  if (cuotaActual.saldo > 0) {
-    return { tipo: "debe_saldo", texto: `Debe ${formatearPesos(cuotaActual.saldo)}`, cuotaActual };
-  }
-  if (cuotaActual.vence < hoy) {
-    return { tipo: "vencida", texto: `Venció el ${formatearFechaCorta(cuotaActual.vence)}`, cuotaActual };
-  }
-  if (cuotaActual.vence <= sumarDias(hoy, DIAS_AVISO_VENCIMIENTO)) {
-    return {
-      tipo: "por_vencer",
-      texto: cuotaActual.vence === hoy ? "Vence hoy" : `Vence el ${formatearFechaCorta(cuotaActual.vence)}`,
-      cuotaActual,
-    };
-  }
-  return { tipo: "al_dia", texto: `Al día hasta el ${formatearFechaCorta(cuotaActual.vence)}`, cuotaActual };
+/** Cuotas con saldo hasta un mes (incluido), de la más vieja a la más nueva. */
+export function cuotasPendientes(suscripcion: Suscripcion, hastaPeriodo: string): Cuota[] {
+  return suscripcion.cuotas.filter((c) => c.saldo > 0 && c.periodo <= hastaPeriodo).reverse();
 }
 
 /**
- * Suscripciones que cuentan para cobrar: las activas, y las que se dieron de
- * baja dejando saldo pendiente (esa deuda no desaparece por cambiar de turno).
+ * Estado de una suscripción en un mes: primero pesa lo que haya quedado
+ * debiendo de meses anteriores; después, la cuota de ese mes.
  */
-export function suscripcionesACobrar(alumna: Alumna): Suscripcion[] {
-  return alumna.suscripciones.filter((s) => s.activa || (s.cuotas[0]?.saldo ?? 0) > 0);
+export function estadoSuscripcion(suscripcion: Suscripcion, periodo: string, hoy: string = hoyISO()): EstadoCobro {
+  const anteriores = suscripcion.cuotas.filter((c) => c.periodo < periodo && c.saldo > 0);
+  if (anteriores.length > 0) {
+    const deuda = anteriores.reduce((total, c) => total + c.saldo, 0);
+    const cuando = anteriores.length === 1 ? nombreMesCorto(anteriores[0].periodo) : `${anteriores.length} meses`;
+    return { tipo: "vencida", texto: `Debe ${cuando} ${formatearPesos(deuda)}`, cuotaActual: anteriores[anteriores.length - 1] };
+  }
+  const cuota = suscripcion.cuotas.find((c) => c.periodo === periodo) ?? null;
+  if (!cuota) {
+    return { tipo: "sin_cuota", texto: `Sin cuota de ${nombreMesCorto(periodo)}`, cuotaActual: null };
+  }
+  if (cuota.saldo <= 0) {
+    return { tipo: "al_dia", texto: `Pagó ${nombreMesCorto(periodo)}`, cuotaActual: cuota };
+  }
+  if (cuota.pagado > 0) {
+    return { tipo: "debe_saldo", texto: `Debe ${formatearPesos(cuota.saldo)}`, cuotaActual: cuota };
+  }
+  if (cuota.vence < hoy) {
+    return { tipo: "vencida", texto: `Venció el ${formatearFechaCorta(cuota.vence)}`, cuotaActual: cuota };
+  }
+  return {
+    tipo: "por_vencer",
+    texto: cuota.vence === hoy ? "Vence hoy" : `Vence el ${formatearFechaCorta(cuota.vence)}`,
+    cuotaActual: cuota,
+  };
+}
+
+/**
+ * Suscripciones que cuentan para cobrar en un mes: las activas, y las que se
+ * dejaron con saldo pendiente (esa deuda no desaparece por cambiar de turno).
+ */
+export function suscripcionesACobrar(alumna: Alumna, periodo: string): Suscripcion[] {
+  return alumna.suscripciones.filter((s) => s.activa || cuotasPendientes(s, periodo).length > 0);
 }
 
 export function deudaExtras(alumna: Alumna): number {
   return alumna.extras.reduce((total, extra) => total + extra.saldo, 0);
 }
 
-/** Estado general de la alumna: el peor entre sus cuotas y sus extras. */
-export function calcularEstado(alumna: Alumna, hoy: string = hoyISO()): EstadoCobro {
+/** Estado general de la alumna en un mes: el peor entre sus cuotas y sus extras. */
+export function calcularEstado(alumna: Alumna, periodo: string, hoy: string = hoyISO()): EstadoCobro {
   const estados: EstadoCobro[] = [];
   const deuda = deudaExtras(alumna);
   if (deuda > 0) {
@@ -170,11 +194,11 @@ export function calcularEstado(alumna: Alumna, hoy: string = hoyISO()): EstadoCo
   if (alumna.modalidad === "libre") {
     estados.push({ tipo: "libre", texto: "Libre", cuotaActual: null });
   } else {
-    const suscripciones = suscripcionesACobrar(alumna);
+    const suscripciones = suscripcionesACobrar(alumna, periodo);
     if (suscripciones.length === 0) {
       estados.push({ tipo: "sin_pagos", texto: "Sin turno asignado", cuotaActual: null });
     }
-    estados.push(...suscripciones.map((s) => estadoSuscripcion(s, hoy)));
+    estados.push(...suscripciones.map((s) => estadoSuscripcion(s, periodo, hoy)));
   }
 
   return estados.sort((a, b) => gravedad(a.tipo) - gravedad(b.tipo))[0];
@@ -209,17 +233,20 @@ export function ocupacionTurno(turno: Turno, alumnas: Alumna[]): number {
 /**
  * Arma la lista por turno. Una alumna que va a dos turnos aparece en los dos
  * (como en el cuaderno). `visibles` son las que pasan el buscador y el filtro;
- * la ocupación se calcula siempre sobre todas.
+ * la ocupación se calcula siempre sobre todas. `turnosDelMes` son los turnos
+ * habilitados en el mes que se mira (null = mes sin abrir: se muestran todos).
  */
 export function agruparPorTurno(
   turnos: Turno[],
   todas: Alumna[],
-  visibles: Alumna[]
-): { grupos: GrupoTurno[]; libres: Alumna[]; sinTurno: Alumna[] } {
+  visibles: Alumna[],
+  turnosDelMes: Set<string> | null
+): { grupos: GrupoTurno[]; libres: Alumna[]; sinTurno: Alumna[]; fueraDelMes: Alumna[] } {
   const ordenarPorNombre = (a: Alumna, b: Alumna) => a.nombre.localeCompare(b.nombre, "es");
+  const seDa = (turnoId: string) => turnosDelMes === null || turnosDelMes.has(turnoId);
 
   const grupos = turnos
-    .filter((t) => t.activo)
+    .filter((t) => t.activo && seDa(t.id))
     .map((turno) => ({
       turno,
       ocupacion: ocupacionTurno(turno, todas),
@@ -235,11 +262,14 @@ export function agruparPorTurno(
 
   const libres = visibles.filter((a) => a.modalidad === "libre").sort(ordenarPorNombre);
   const idsTurnosActivos = new Set(turnos.filter((t) => t.activo).map((t) => t.id));
-  const sinTurno = visibles
-    .filter((a) => a.modalidad === "mensual" && !a.suscripciones.some((s) => s.activa && idsTurnosActivos.has(s.turnoId)))
+  const tieneTurno = (a: Alumna) => a.suscripciones.some((s) => s.activa && idsTurnosActivos.has(s.turnoId));
+  const sinTurno = visibles.filter((a) => a.modalidad === "mensual" && !tieneTurno(a)).sort(ordenarPorNombre);
+  // Tienen turno, pero ninguno de sus turnos se da este mes.
+  const fueraDelMes = visibles
+    .filter((a) => a.modalidad === "mensual" && tieneTurno(a) && !a.suscripciones.some((s) => s.activa && seDa(s.turnoId)))
     .sort(ordenarPorNombre);
 
-  return { grupos, libres, sinTurno };
+  return { grupos, libres, sinTurno, fueraDelMes };
 }
 
 /** Días de una suscripción, abreviados: "L, V". */
@@ -277,26 +307,25 @@ function unirConY(partes: string[]): string {
   return `${partes.slice(0, -1).join(", ")} y ${partes[partes.length - 1]}`;
 }
 
-/** Recordatorio listo para mandar, con todo lo que tiene pendiente (cuotas y extras). */
-export function mensajeRecordatorio(alumna: Alumna, turnosPorId: Map<string, Turno>): string {
+/** Recordatorio listo para mandar, con todo lo que tiene pendiente hasta el mes que se mira (cuotas y extras). */
+export function mensajeRecordatorio(alumna: Alumna, turnosPorId: Map<string, Turno>, periodo: string, hoy: string = hoyISO()): string {
   const nombre = alumna.nombre.split(" ")[0];
-  const suscripciones = alumna.modalidad === "mensual" ? suscripcionesACobrar(alumna) : [];
+  const suscripciones = alumna.modalidad === "mensual" ? suscripcionesACobrar(alumna, periodo) : [];
   const nombrarTurno = suscripciones.length > 1;
   const partes: string[] = [];
 
   for (const suscripcion of suscripciones) {
-    const estado = estadoSuscripcion(suscripcion);
     const turno = turnosPorId.get(suscripcion.turnoId);
     const deTurno = nombrarTurno && turno ? ` de ${etiquetaTurno(turno)}` : "";
-    const cuota = estado.cuotaActual;
-    if (estado.tipo === "debe_saldo" && cuota) {
-      partes.push(`te quedan ${formatearPesos(cuota.saldo)} de la cuota${deTurno}`);
-    } else if (estado.tipo === "vencida" && cuota) {
-      partes.push(`la cuota${deTurno} venció el ${formatearFechaCorta(cuota.vence)} (${formatearPesos(suscripcion.monto)})`);
-    } else if (estado.tipo === "por_vencer" && cuota) {
-      partes.push(`la cuota${deTurno} vence el ${formatearFechaCorta(cuota.vence)} (${formatearPesos(suscripcion.monto)})`);
-    } else if (estado.tipo === "sin_pagos") {
-      partes.push(`la cuota${deTurno} es de ${formatearPesos(suscripcion.monto)}`);
+    for (const cuota of cuotasPendientes(suscripcion, periodo)) {
+      const mes = nombreMesCorto(cuota.periodo);
+      if (cuota.pagado > 0) {
+        partes.push(`te quedan ${formatearPesos(cuota.saldo)} de la cuota de ${mes}${deTurno}`);
+      } else if (cuota.vence < hoy) {
+        partes.push(`la cuota de ${mes}${deTurno} (${formatearPesos(cuota.saldo)}) venció el ${formatearFechaCorta(cuota.vence)}`);
+      } else {
+        partes.push(`la cuota de ${mes}${deTurno} es de ${formatearPesos(cuota.saldo)} y vence el ${formatearFechaCorta(cuota.vence)}`);
+      }
     }
   }
   for (const extra of alumna.extras) {
@@ -325,7 +354,7 @@ interface FilaAlumnaConRelaciones {
         dias: string[];
         monto: number;
         activa: boolean;
-        cuotas: { id: string; vigente_desde: string; vence: string; monto: number }[] | null;
+        cuotas: { id: string; periodo: string; vence: string; monto: number }[] | null;
       }[]
     | null;
   extras: { id: string; tipo: TipoExtra; concepto: string; monto: number; fecha: string }[] | null;
@@ -358,9 +387,9 @@ function aAlumna(fila: FilaAlumnaConRelaciones): Alumna {
     cuotas: (s.cuotas ?? [])
       .map((c) => {
         const pagado = pagadoPor("cuotaId", c.id);
-        return { id: c.id, vigenteDesde: c.vigente_desde, vence: c.vence, monto: c.monto, pagado, saldo: c.monto - pagado };
+        return { id: c.id, periodo: c.periodo, vence: c.vence, monto: c.monto, pagado, saldo: c.monto - pagado };
       })
-      .sort((a, b) => b.vigenteDesde.localeCompare(a.vigenteDesde)),
+      .sort((a, b) => b.periodo.localeCompare(a.periodo)),
   }));
 
   const extras: Extra[] = (fila.extras ?? [])
@@ -390,7 +419,7 @@ export async function obtenerAlumnas(supabase: SupabaseClient): Promise<Alumna[]
     .from("alumnas")
     .select(
       "id, nombre, telefono, notas, modalidad, monto_acordado, activa, motivo_baja, " +
-        "suscripciones(id, turno_id, dias, monto, activa, cuotas(id, vigente_desde, vence, monto)), " +
+        "suscripciones(id, turno_id, dias, monto, activa, cuotas(id, periodo, vence, monto)), " +
         "extras(id, tipo, concepto, monto, fecha), " +
         "pagos(id, cuota_id, extra_id, monto, fecha_pago, medio)"
     )
@@ -462,8 +491,9 @@ export interface DatosPago {
 }
 
 export interface DatosPagoCuota extends DatosPago {
-  /** Solo si el pago abre una cuota nueva: desde cuándo corre y cuánto es. */
-  vigenteDesde: string | null;
+  /** Mes de la cuota ("2026-12-01"). Si la cuota de ese mes no existe, la base la crea. */
+  periodo: string;
+  /** Monto de la cuota, si se quiere fijar o ajustar (por ejemplo, si arrancó a mitad de mes). */
   montoCuota: number | null;
 }
 
@@ -474,10 +504,10 @@ export async function registrarPagoCuota(
 ): Promise<void> {
   const { error } = await supabase.rpc("registrar_pago_cuota", {
     p_suscripcion_id: suscripcionId,
+    p_periodo: datos.periodo,
     p_monto: datos.monto,
     p_fecha_pago: datos.fechaPago,
     p_medio: datos.medio,
-    p_vigente_desde: datos.vigenteDesde,
     p_monto_cuota: datos.montoCuota,
   });
   if (error) throw new Error(mensajeDeError(error));
@@ -490,6 +520,12 @@ export async function registrarPagoClase(supabase: SupabaseClient, alumnaId: str
     p_fecha_pago: datos.fechaPago,
     p_medio: datos.medio,
   });
+  if (error) throw new Error(mensajeDeError(error));
+}
+
+/** "No viene este mes": saca una cuota que todavía no tiene pagos. */
+export async function quitarCuota(supabase: SupabaseClient, cuotaId: string): Promise<void> {
+  const { error } = await supabase.rpc("quitar_cuota", { p_cuota_id: cuotaId });
   if (error) throw new Error(mensajeDeError(error));
 }
 

@@ -17,6 +17,7 @@ import {
   type Suscripcion,
 } from "@/lib/alumnas";
 import { etiquetaTurno, type Turno } from "@/lib/turnos";
+import { nombreMesCorto } from "@/lib/meses";
 import type { Extra } from "@/lib/extras";
 import InsigniaEstado from "./InsigniaEstado";
 import SeccionExtras from "./SeccionExtras";
@@ -24,16 +25,19 @@ import type { DestinoCobro } from "./FormularioPago";
 
 /**
  * Una alumna en la lista. Dentro de un turno muestra el estado de ESA cuota
- * (cada turno vence por separado) y, si debe extras, una etiqueta aparte.
+ * en el mes que se mira (más lo que deba de meses anteriores de ese turno) y,
+ * si debe extras, una etiqueta aparte.
  * Tocando el nombre se abre la ficha: WhatsApp, turnos, extras, pagos,
  * editar y dar de baja. El botón "Cobrar" queda siempre a la vista.
  */
 export default function TarjetaAlumna({
   alumna,
   suscripcion,
+  periodo,
   turnosPorId,
   ocupado,
   onCobrar,
+  onQuitarCuota,
   onEditar,
   onDarDeBaja,
   onReactivar,
@@ -43,9 +47,11 @@ export default function TarjetaAlumna({
 }: {
   alumna: Alumna;
   suscripcion?: Suscripcion; // cuando se muestra dentro de un turno
+  periodo: string; // mes que se está mirando
   turnosPorId: Map<string, Turno>;
   ocupado: boolean;
   onCobrar: (destino?: DestinoCobro) => void;
+  onQuitarCuota: (cuotaId: string, detalle: string) => void;
   onEditar: () => void;
   onDarDeBaja: () => void;
   onReactivar: () => void;
@@ -54,13 +60,13 @@ export default function TarjetaAlumna({
   onEditarExtra: (extra: Extra) => void;
 }) {
   const [abierta, setAbierta] = useState(false);
-  const estadoGeneral = calcularEstado(alumna);
-  const estadoFila = suscripcion ? estadoSuscripcion(suscripcion) : estadoGeneral;
+  const estadoGeneral = calcularEstado(alumna, periodo);
+  const estadoFila = suscripcion ? estadoSuscripcion(suscripcion, periodo) : estadoGeneral;
   const deuda = deudaExtras(alumna);
   const debe = necesitaCobro(estadoGeneral.tipo);
   const linkWhatsapp = linkWhatsappAlumna(
     alumna,
-    debe ? mensajeRecordatorio(alumna, turnosPorId) : `Hola ${alumna.nombre.split(" ")[0]}!`
+    debe ? mensajeRecordatorio(alumna, turnosPorId, periodo) : `Hola ${alumna.nombre.split(" ")[0]}!`
   );
 
   function describirPago(pago: Pago): string {
@@ -69,7 +75,7 @@ export default function TarjetaAlumna({
       const s = alumna.suscripciones.find((x) => x.cuotas.some((c) => c.id === pago.cuotaId));
       const cuota = s?.cuotas.find((c) => c.id === pago.cuotaId);
       const turno = s ? turnosPorId.get(s.turnoId) : undefined;
-      return `Cuota${turno ? " " + etiquetaTurno(turno) : ""}${cuota ? ` (${formatearFechaCorta(cuota.vigenteDesde)}–${formatearFechaCorta(cuota.vence)})` : ""}`;
+      return `Cuota${cuota ? " " + nombreMesCorto(cuota.periodo) : ""}${turno ? " · " + etiquetaTurno(turno) : ""}`;
     }
     return "Clase suelta";
   }
@@ -141,15 +147,33 @@ export default function TarjetaAlumna({
               </p>
             ) : (
               <ul className="mt-1 flex flex-col gap-1">
-                {suscripcionesACobrar(alumna).map((s) => {
+                {suscripcionesACobrar(alumna, periodo).map((s) => {
                   const turno = turnosPorId.get(s.turnoId);
+                  const etiqueta = turno ? etiquetaTurno(turno) : "Turno";
+                  // "No viene este mes": solo la cuota del mes que se mira, si todavía no pagó nada.
+                  const cuotaDelMes = s.cuotas.find((c) => c.periodo === periodo);
+                  const sePuedeQuitar = alumna.activa && cuotaDelMes && cuotaDelMes.pagado === 0;
                   return (
-                    <li key={s.id} className="flex flex-wrap items-center justify-between gap-1">
-                      <span className="text-zinc-700">
-                        {turno ? etiquetaTurno(turno) : "Turno"} · {diasCortos(s.dias)} · {formatearPesos(s.monto)}/mes
-                        {!s.activa && <span className="text-zinc-400"> (ya no va)</span>}
+                    <li key={s.id} className="flex flex-col gap-0.5">
+                      <span className="flex flex-wrap items-center justify-between gap-1">
+                        <span className="text-zinc-700">
+                          {etiqueta} · {diasCortos(s.dias)} · {formatearPesos(s.monto)}/mes
+                          {!s.activa && <span className="text-zinc-400"> (ya no va)</span>}
+                        </span>
+                        <InsigniaEstado estado={estadoSuscripcion(s, periodo)} />
                       </span>
-                      <InsigniaEstado estado={estadoSuscripcion(s)} />
+                      {sePuedeQuitar && (
+                        <button
+                          type="button"
+                          disabled={ocupado}
+                          onClick={() =>
+                            onQuitarCuota(cuotaDelMes.id, `la cuota de ${nombreMesCorto(periodo)} de ${etiqueta}`)
+                          }
+                          className="h-9 self-start text-xs text-zinc-500 underline disabled:opacity-60"
+                        >
+                          No viene en {nombreMesCorto(periodo)}: no cobrar esta cuota
+                        </button>
+                      )}
                     </li>
                   );
                 })}
