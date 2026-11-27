@@ -3,104 +3,87 @@
 import { useState, type FormEvent } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { DIAS_SEMANA } from "@/lib/dias";
-import { guardarAlumna, parsearPesos, formatearPesos, type Alumna, type Modalidad } from "@/lib/alumnas";
+import { formatearPesos, guardarAlumna, ocupacionTurno, parsearPesos, type Alumna, type Modalidad } from "@/lib/alumnas";
+import { etiquetaTurno, type Turno } from "@/lib/turnos";
+import ChipsDias from "@/components/admin/ChipsDias";
 import HojaInferior from "./HojaInferior";
 
-export interface OpcionPaquete {
-  id: string;
-  clasesPorSemana: number;
-  precio: string;
-  horarios: string[];
-}
-
-interface BloqueTurno {
-  horario: string;
+interface SuscripcionEnEdicion {
   dias: string[];
+  monto: string; // texto del input, solo dígitos
 }
 
-/** Pasa las inscripciones (una fila por día) a bloques "horario + días" para editarlas. */
-function bloquesDesdeInscripciones(alumna: Alumna | null): BloqueTurno[] {
-  if (!alumna || alumna.inscripciones.length === 0) return [{ horario: "", dias: [] }];
-  const porHorario = new Map<string, string[]>();
-  for (const inscripcion of alumna.inscripciones) {
-    porHorario.set(inscripcion.horario, [...(porHorario.get(inscripcion.horario) ?? []), inscripcion.dia]);
+function suscripcionesIniciales(alumna: Alumna | null): Record<string, SuscripcionEnEdicion> {
+  const resultado: Record<string, SuscripcionEnEdicion> = {};
+  for (const s of alumna?.suscripciones ?? []) {
+    if (s.activa) resultado[s.turnoId] = { dias: s.dias, monto: String(s.monto) };
   }
-  return [...porHorario.entries()].sort().map(([horario, dias]) => ({ horario, dias }));
+  return resultado;
 }
 
-function ChipsDias({ elegidos, onCambiar }: { elegidos: string[]; onCambiar: (clave: string) => void }) {
-  return (
-    <div className="flex flex-wrap gap-1">
-      {DIAS_SEMANA.slice(0, 6).map((dia) => {
-        const activo = elegidos.includes(dia.clave);
-        return (
-          <button
-            key={dia.clave}
-            type="button"
-            onClick={() => onCambiar(dia.clave)}
-            aria-pressed={activo}
-            aria-label={dia.etiqueta}
-            className={[
-              "flex h-11 min-w-11 items-center justify-center rounded-full px-3 text-sm font-medium",
-              activo ? "bg-marca-rosa font-semibold text-marca-negro" : "border border-zinc-300 text-zinc-500",
-            ].join(" ")}
-          >
-            {dia.etiqueta.slice(0, 2)}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-function SelectorHorario({
-  valor,
-  horariosConocidos,
+/** Un turno de la grilla para sumar o sacar de la ficha. Al elegirlo se abren los días y el monto. */
+function OpcionTurno({
+  turno,
+  ocupacion,
+  elegida,
   onCambiar,
 }: {
-  valor: string;
-  horariosConocidos: string[];
-  onCambiar: (horario: string) => void;
+  turno: Turno;
+  ocupacion: number;
+  elegida: SuscripcionEnEdicion | null;
+  onCambiar: (valor: SuscripcionEnEdicion | null) => void;
 }) {
-  const [otro, setOtro] = useState(valor !== "" && !horariosConocidos.includes(valor));
+  const completo = ocupacion >= turno.cupo && !elegida;
+  const diasDelTurno = DIAS_SEMANA.filter((d) => turno.dias.includes(d.clave));
+
   return (
-    <div className="flex flex-wrap items-center gap-1">
-      {horariosConocidos.map((horario) => (
-        <button
-          key={horario}
-          type="button"
-          onClick={() => {
-            setOtro(false);
-            onCambiar(horario);
-          }}
-          aria-pressed={!otro && valor === horario}
-          className={[
-            "flex h-11 items-center justify-center rounded-full px-3 text-sm font-medium",
-            !otro && valor === horario ? "bg-marca-negro text-white" : "border border-zinc-300 text-zinc-600",
-          ].join(" ")}
-        >
-          {horario}
-        </button>
-      ))}
-      {otro ? (
-        <input
-          type="time"
-          value={valor}
-          onChange={(e) => onCambiar(e.target.value)}
-          aria-label="Otro horario"
-          className="h-11 rounded-lg border border-zinc-300 px-2 text-sm"
-        />
-      ) : (
-        <button
-          type="button"
-          onClick={() => {
-            setOtro(true);
-            onCambiar("");
-          }}
-          className="flex h-11 items-center justify-center rounded-full border border-dashed border-zinc-300 px-3 text-sm text-zinc-500"
-        >
-          Otro
-        </button>
+    <div className={`rounded-2xl border ${elegida ? "border-marca-negro" : "border-zinc-200"}`}>
+      <button
+        type="button"
+        onClick={() =>
+          onCambiar(elegida ? null : { dias: [...turno.dias], monto: turno.precio ? String(turno.precio) : "" })
+        }
+        aria-pressed={!!elegida}
+        className="flex min-h-12 w-full items-center justify-between gap-2 px-3 text-left"
+      >
+        <span className="flex items-center gap-2">
+          <span
+            aria-hidden="true"
+            className={`flex h-5 w-5 items-center justify-center rounded-md border text-xs ${
+              elegida ? "border-marca-negro bg-marca-negro text-white" : "border-zinc-300"
+            }`}
+          >
+            {elegida ? "✓" : ""}
+          </span>
+          <span className="text-sm font-semibold text-marca-negro">{etiquetaTurno(turno)}</span>
+        </span>
+        <span className={`text-xs ${completo ? "font-semibold text-marca-rojo" : "text-zinc-500"}`}>
+          {completo ? "Completo" : `${ocupacion}/${turno.cupo}`}
+        </span>
+      </button>
+
+      {elegida && (
+        <div className="flex flex-col gap-2 px-3 pb-3">
+          {diasDelTurno.length > 1 && (
+            <ChipsDias opciones={diasDelTurno} elegidos={elegida.dias} onCambiar={(dias) => onCambiar({ ...elegida, dias })} />
+          )}
+          <label className="flex flex-col gap-1 text-xs font-medium text-zinc-600">
+            Cuánto paga por mes
+            <input
+              inputMode="numeric"
+              value={elegida.monto}
+              onChange={(e) => onCambiar({ ...elegida, monto: e.target.value.replace(/[^\d]/g, "") })}
+              placeholder={turno.precio ? String(turno.precio) : "Este turno no tiene precio cargado"}
+              className="h-11 rounded-xl border border-zinc-300 px-3 text-base font-normal text-zinc-900"
+            />
+            {parsearPesos(elegida.monto) > 0 && (
+              <span className="font-normal text-zinc-500">
+                {formatearPesos(parsearPesos(elegida.monto))}
+                {turno.precio && parsearPesos(elegida.monto) !== turno.precio ? ` (el turno sale ${formatearPesos(turno.precio)})` : ""}
+              </span>
+            )}
+          </label>
+        </div>
       )}
     </div>
   );
@@ -109,13 +92,15 @@ function SelectorHorario({
 export default function FormularioAlumna({
   supabase,
   alumna,
-  paquetes,
+  turnos,
+  todasLasAlumnas,
   onCerrar,
   onGuardada,
 }: {
   supabase: SupabaseClient;
   alumna: Alumna | null; // null = alta
-  paquetes: OpcionPaquete[];
+  turnos: Turno[];
+  todasLasAlumnas: Alumna[];
   onCerrar: () => void;
   onGuardada: () => void;
 }) {
@@ -123,37 +108,48 @@ export default function FormularioAlumna({
   const [telefono, setTelefono] = useState(alumna?.telefono ?? "");
   const [notas, setNotas] = useState(alumna?.notas ?? "");
   const [modalidad, setModalidad] = useState<Modalidad>(alumna?.modalidad ?? "mensual");
-  const [paqueteId, setPaqueteId] = useState<string | null>(alumna?.paqueteId ?? null);
-  const [monto, setMonto] = useState(alumna ? String(alumna.montoAcordado || "") : "");
-  const [bloques, setBloques] = useState<BloqueTurno[]>(() => bloquesDesdeInscripciones(alumna));
+  const [precioClase, setPrecioClase] = useState(alumna?.precioClase ? String(alumna.precioClase) : "");
+  const [suscripciones, setSuscripciones] = useState(() => suscripcionesIniciales(alumna));
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Los horarios de los paquetes son los turnos reales; "Otro" cubre cualquier excepción.
-  const horariosConocidos = [...new Set(paquetes.flatMap((p) => p.horarios))].sort();
+  // Turnos que se ofrecen: los activos, más alguno inactivo que la alumna todavía tenga.
+  const turnosVisibles = turnos.filter((t) => t.activo || suscripciones[t.id]);
 
-  function elegirPaquete(id: string) {
-    setPaqueteId(id || null);
-    const paquete = paquetes.find((p) => p.id === id);
-    if (paquete) setMonto(String(parsearPesos(paquete.precio)));
-  }
-
-  function actualizarBloque(indice: number, cambios: Partial<BloqueTurno>) {
-    setBloques((actual) => actual.map((b, i) => (i === indice ? { ...b, ...cambios } : b)));
+  function cambiarSuscripcion(turnoId: string, valor: SuscripcionEnEdicion | null) {
+    setSuscripciones((actual) => {
+      const copia = { ...actual };
+      if (valor) copia[turnoId] = valor;
+      else delete copia[turnoId];
+      return copia;
+    });
   }
 
   async function guardar(evento: FormEvent) {
     evento.preventDefault();
     setError(null);
 
-    const bloquesCompletos = bloques.filter((b) => b.horario && b.dias.length > 0);
-    if (bloques.some((b) => (b.horario && b.dias.length === 0) || (!b.horario && b.dias.length > 0))) {
-      setError("A cada horario le falta elegir los días (o al revés). Completalo o sacalo.");
+    const elegidas = Object.entries(suscripciones);
+    if (!telefono.trim()) {
+      setError("Falta el celular.");
       return;
     }
-    if (modalidad === "mensual" && bloquesCompletos.length === 0) {
-      setError("Elegí qué días y a qué hora viene.");
-      return;
+    if (modalidad === "mensual") {
+      if (elegidas.length === 0) {
+        setError("Elegí al menos un turno.");
+        return;
+      }
+      const sinDias = elegidas.find(([, s]) => s.dias.length === 0);
+      const sinMonto = elegidas.find(([, s]) => parsearPesos(s.monto) <= 0);
+      const nombreTurno = (id: string) => etiquetaTurno(turnos.find((t) => t.id === id)!);
+      if (sinDias) {
+        setError(`Elegí qué días viene a ${nombreTurno(sinDias[0])}.`);
+        return;
+      }
+      if (sinMonto) {
+        setError(`Poné cuánto paga por mes en ${nombreTurno(sinMonto[0])}.`);
+        return;
+      }
     }
 
     setGuardando(true);
@@ -163,9 +159,8 @@ export default function FormularioAlumna({
         telefono,
         notas,
         modalidad,
-        paqueteId: modalidad === "mensual" ? paqueteId : null,
-        montoAcordado: parsearPesos(monto),
-        inscripciones: bloquesCompletos.flatMap((b) => b.dias.map((dia) => ({ dia, horario: b.horario }))),
+        precioClase: parsearPesos(precioClase),
+        suscripciones: elegidas.map(([turnoId, s]) => ({ turnoId, dias: s.dias, monto: parsearPesos(s.monto) })),
       });
       onGuardada();
     } catch (e) {
@@ -178,14 +173,14 @@ export default function FormularioAlumna({
     <HojaInferior titulo={alumna ? `Editar a ${alumna.nombre}` : "Nueva alumna"} onCerrar={onCerrar}>
       <form onSubmit={guardar} className="flex flex-col gap-4">
         <label className="flex flex-col gap-1 text-sm font-medium text-zinc-700">
-          Nombre
+          Nombre y apellido
           <input
             required
             value={nombre}
             onChange={(e) => setNombre(e.target.value)}
             autoComplete="off"
             autoCapitalize="words"
-            placeholder="ej: Flor Gómez"
+            placeholder="Flor Gómez"
             className="h-11 rounded-xl border border-zinc-300 px-3 text-base font-normal"
           />
         </label>
@@ -195,13 +190,14 @@ export default function FormularioAlumna({
           <input
             type="tel"
             inputMode="tel"
+            required
             autoComplete="off"
             value={telefono}
             onChange={(e) => setTelefono(e.target.value)}
-            placeholder="ej: 11 5064 6411"
+            placeholder="11 5064 6411"
             className="h-11 rounded-xl border border-zinc-300 px-3 text-base font-normal"
           />
-          <span className="text-xs font-normal text-zinc-500">Para mandarle el recordatorio por WhatsApp.</span>
+          <span className="text-xs font-normal text-zinc-500">Para el WhatsApp. En Kids, el de la mamá o el papá.</span>
         </label>
 
         <div className="flex flex-col gap-1">
@@ -224,76 +220,37 @@ export default function FormularioAlumna({
           </div>
         </div>
 
-        {modalidad === "mensual" && (
+        {modalidad === "mensual" ? (
+          <div className="flex flex-col gap-2">
+            <span className="text-sm font-medium text-zinc-700">Turnos (uno o varios, cada uno vence por separado)</span>
+            {turnosVisibles.length === 0 && (
+              <p className="rounded-xl bg-zinc-50 p-3 text-sm text-zinc-500">
+                No hay turnos cargados. Crealos primero en la pantalla Turnos.
+              </p>
+            )}
+            {turnosVisibles.map((turno) => (
+              <OpcionTurno
+                key={turno.id}
+                turno={turno}
+                ocupacion={ocupacionTurno(turno, todasLasAlumnas)}
+                elegida={suscripciones[turno.id] ?? null}
+                onCambiar={(valor) => cambiarSuscripcion(turno.id, valor)}
+              />
+            ))}
+          </div>
+        ) : (
           <label className="flex flex-col gap-1 text-sm font-medium text-zinc-700">
-            Plan
-            <select
-              value={paqueteId ?? ""}
-              onChange={(e) => elegirPaquete(e.target.value)}
-              className="h-11 rounded-xl border border-zinc-300 bg-white px-3 text-base font-normal"
-            >
-              <option value="">Sin plan / a medida</option>
-              {paquetes.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.clasesPorSemana} clases por semana · {p.precio}
-                </option>
-              ))}
-            </select>
+            Cuánto paga por clase
+            <input
+              inputMode="numeric"
+              value={precioClase}
+              onChange={(e) => setPrecioClase(e.target.value.replace(/[^\d]/g, ""))}
+              placeholder="5000"
+              className="h-11 rounded-xl border border-zinc-300 px-3 text-base font-normal"
+            />
+            <span className="text-xs font-normal text-zinc-500">Las libres no ocupan lugar en los turnos.</span>
           </label>
         )}
-
-        <label className="flex flex-col gap-1 text-sm font-medium text-zinc-700">
-          {modalidad === "mensual" ? "Cuánto paga por mes" : "Cuánto paga por clase"}
-          <input
-            inputMode="numeric"
-            value={monto}
-            onChange={(e) => setMonto(e.target.value.replace(/[^\d]/g, ""))}
-            placeholder="ej: 25000"
-            className="h-11 rounded-xl border border-zinc-300 px-3 text-base font-normal"
-          />
-          {parsearPesos(monto) > 0 && (
-            <span className="text-xs font-normal text-zinc-500">{formatearPesos(parsearPesos(monto))}</span>
-          )}
-        </label>
-
-        <div className="flex flex-col gap-2">
-          <span className="text-sm font-medium text-zinc-700">
-            {modalidad === "mensual" ? "Días y horario" : "Días que suele venir (opcional, no ocupa cupo)"}
-          </span>
-          {bloques.map((bloque, indice) => (
-            <div key={indice} className="flex flex-col gap-2 rounded-2xl border border-zinc-200 p-3">
-              <SelectorHorario
-                valor={bloque.horario}
-                horariosConocidos={horariosConocidos}
-                onCambiar={(horario) => actualizarBloque(indice, { horario })}
-              />
-              <ChipsDias
-                elegidos={bloque.dias}
-                onCambiar={(clave) =>
-                  actualizarBloque(indice, {
-                    dias: bloque.dias.includes(clave) ? bloque.dias.filter((d) => d !== clave) : [...bloque.dias, clave],
-                  })
-                }
-              />
-              {bloques.length > 1 && (
-                <button
-                  type="button"
-                  onClick={() => setBloques((actual) => actual.filter((_, i) => i !== indice))}
-                  className="h-11 self-start text-sm text-zinc-500 underline"
-                >
-                  Sacar este horario
-                </button>
-              )}
-            </div>
-          ))}
-          <button
-            type="button"
-            onClick={() => setBloques((actual) => [...actual, { horario: "", dias: [] }])}
-            className="flex h-11 items-center justify-center rounded-full border border-dashed border-zinc-300 text-sm text-zinc-600"
-          >
-            + Viene también en otro horario
-          </button>
-        </div>
 
         <label className="flex flex-col gap-1 text-sm font-medium text-zinc-700">
           Notas (opcional)

@@ -1,34 +1,32 @@
 // Seguimiento de alumnas y cobros (panel de Yani).
 //
 // Modelo (tablas en Supabase, solo accesibles con sesión de admin):
-// - `alumnas`: ficha de cada alumna, con la modalidad (mensual o libre) y el
-//   monto que paga (sale del paquete elegido, pero Yani lo puede ajustar).
-// - `inscripciones`: en qué días y horario viene cada alumna mensual. Una fila
-//   por día+horario. Ocupan lugar del cupo de 13 (lo controla la base).
-// - `cuotas`: cada período de 30 días de una alumna mensual. Empieza el día
-//   que paga (o el que Yani elija) y vence 30 días después.
-// - `pagos`: lo que va entrando. Una cuota puede tener varios pagos
-//   (pagos parciales); lo que falta es el saldo.
+// - `alumnas`: ficha de cada alumna (nombre, celular, notas), modalidad
+//   (mensual o libre) y, si es libre, cuánto paga la clase suelta.
+// - `turnos`: la grilla fija (ver src/lib/turnos.ts).
+// - `suscripciones`: a qué turno va cada alumna mensual, qué días y cuánto
+//   paga por mes. Una alumna puede tener varias y cada una vence por separado.
+// - `cuotas`: cada período de 30 días de una suscripción. Una cuota puede
+//   tener varios pagos (parciales); lo que falta es el saldo.
+// - `extras`: eventos e indumentaria (ver src/lib/extras.ts).
+// - `pagos`: todo lo que entra (cuotas, extras y clases sueltas).
 //
-// Registrar y borrar pagos se hace con funciones de la base
-// (`registrar_pago`, `anular_pago`) para que la cuota y el pago se guarden
-// juntos y los montos se validen del lado del servidor.
+// Guardar y cobrar se hace con funciones de la base (`guardar_alumna`,
+// `registrar_pago_cuota`, `registrar_pago_clase`, `anular_pago`) para que
+// todo se guarde junto y los montos y el cupo se validen del lado del servidor.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { DIAS_SEMANA } from "@/lib/dias";
+import { mensajeDeError } from "@/lib/errores";
+import { abreviarDias, etiquetaTurno, type Turno } from "@/lib/turnos";
+import type { Extra, TipoExtra } from "@/lib/extras";
 
 export type Modalidad = "mensual" | "libre";
 export type MedioPago = "efectivo" | "transferencia";
 
-export interface Inscripcion {
-  id: string;
-  dia: string; // "lunes"
-  horario: string; // "19:30"
-}
-
 export interface Pago {
   id: string;
   cuotaId: string | null;
+  extraId: string | null;
   monto: number;
   fechaPago: string; // "2026-11-11"
   medio: MedioPago;
@@ -43,38 +41,59 @@ export interface Cuota {
   saldo: number;
 }
 
+export interface Suscripcion {
+  id: string;
+  turnoId: string;
+  dias: string[];
+  monto: number;
+  activa: boolean;
+  cuotas: Cuota[]; // de la más nueva a la más vieja
+}
+
 export interface Alumna {
   id: string;
   nombre: string;
   telefono: string;
   notas: string;
   modalidad: Modalidad;
-  paqueteId: string | null;
-  montoAcordado: number;
+  precioClase: number; // solo libres
   activa: boolean;
-  inscripciones: Inscripcion[];
-  cuotas: Cuota[]; // de la más nueva a la más vieja
+  motivoBaja: string;
+  suscripciones: Suscripcion[];
+  extras: Extra[]; // del más nuevo al más viejo
   pagos: Pago[]; // del más nuevo al más viejo
 }
 
-export type TipoEstado = "al_dia" | "por_vencer" | "debe_saldo" | "vencida" | "sin_pagos" | "libre";
+export type TipoEstado = "al_dia" | "por_vencer" | "debe_saldo" | "vencida" | "sin_pagos" | "debe_extras" | "libre";
 
-export interface EstadoAlumna {
+export interface EstadoCobro {
   tipo: TipoEstado;
   texto: string;
   cuotaActual: Cuota | null;
 }
 
-/** Días antes del vencimiento en que la alumna pasa a "por vencer". */
+/** Días antes del vencimiento en que la cuota pasa a "por vencer". */
 export const DIAS_AVISO_VENCIMIENTO = 5;
-export const CUPO_POR_CLASE = 13;
+
+/** Del más grave al más tranquilo: el estado general de una alumna es el peor de los suyos. */
+const GRAVEDAD: TipoEstado[] = ["vencida", "debe_saldo", "debe_extras", "sin_pagos", "por_vencer", "al_dia", "libre"];
+
+const ESTADOS_PARA_COBRAR: TipoEstado[] = ["vencida", "debe_saldo", "debe_extras", "sin_pagos", "por_vencer"];
+
+/** Para ordenar de más urgente a menos urgente. */
+export function gravedad(tipo: TipoEstado): number {
+  return GRAVEDAD.indexOf(tipo);
+}
+
+export function necesitaCobro(tipo: TipoEstado): boolean {
+  return ESTADOS_PARA_COBRAR.includes(tipo);
+}
 
 // ---------- Fechas y montos ----------
 
 /** Fecha de hoy en formato "2026-11-27", en el huso horario del dispositivo. */
 export function hoyISO(): string {
-  const hoy = new Date();
-  return aISO(hoy);
+  return aISO(new Date());
 }
 
 function aISO(fecha: Date): string {
@@ -98,36 +117,26 @@ export function formatearPesos(monto: number): string {
   return "$" + monto.toLocaleString("es-AR", { maximumFractionDigits: 0 });
 }
 
-/** "$25.000" o "25000" -> 25000. Los precios de los paquetes están guardados como texto libre. */
+/** "$25.000" o "25000" -> 25000. */
 export function parsearPesos(texto: string): number {
   const soloDigitos = texto.replace(/[^\d]/g, "");
   return soloDigitos ? Number(soloDigitos) : 0;
 }
 
-// ---------- Estado de cada alumna ----------
+// ---------- Estado de cobro ----------
 
-export function calcularEstado(alumna: Alumna, hoy: string = hoyISO()): EstadoAlumna {
-  if (alumna.modalidad === "libre") {
-    return { tipo: "libre", texto: "Libre", cuotaActual: null };
-  }
-
-  const cuotaActual = alumna.cuotas[0] ?? null;
+/** Estado de una suscripción según su última cuota. */
+export function estadoSuscripcion(suscripcion: Suscripcion, hoy: string = hoyISO()): EstadoCobro {
+  const cuotaActual = suscripcion.cuotas[0] ?? null;
   if (!cuotaActual) {
     return { tipo: "sin_pagos", texto: "Sin pagos cargados", cuotaActual: null };
   }
-
   if (cuotaActual.saldo > 0) {
-    return {
-      tipo: "debe_saldo",
-      texto: `Debe ${formatearPesos(cuotaActual.saldo)}`,
-      cuotaActual,
-    };
+    return { tipo: "debe_saldo", texto: `Debe ${formatearPesos(cuotaActual.saldo)}`, cuotaActual };
   }
-
   if (cuotaActual.vence < hoy) {
     return { tipo: "vencida", texto: `Venció el ${formatearFechaCorta(cuotaActual.vence)}`, cuotaActual };
   }
-
   if (cuotaActual.vence <= sumarDias(hoy, DIAS_AVISO_VENCIMIENTO)) {
     return {
       tipo: "por_vencer",
@@ -135,89 +144,107 @@ export function calcularEstado(alumna: Alumna, hoy: string = hoyISO()): EstadoAl
       cuotaActual,
     };
   }
-
   return { tipo: "al_dia", texto: `Al día hasta el ${formatearFechaCorta(cuotaActual.vence)}`, cuotaActual };
+}
+
+/**
+ * Suscripciones que cuentan para cobrar: las activas, y las que se dieron de
+ * baja dejando saldo pendiente (esa deuda no desaparece por cambiar de turno).
+ */
+export function suscripcionesACobrar(alumna: Alumna): Suscripcion[] {
+  return alumna.suscripciones.filter((s) => s.activa || (s.cuotas[0]?.saldo ?? 0) > 0);
+}
+
+export function deudaExtras(alumna: Alumna): number {
+  return alumna.extras.reduce((total, extra) => total + extra.saldo, 0);
+}
+
+/** Estado general de la alumna: el peor entre sus cuotas y sus extras. */
+export function calcularEstado(alumna: Alumna, hoy: string = hoyISO()): EstadoCobro {
+  const estados: EstadoCobro[] = [];
+  const deuda = deudaExtras(alumna);
+  if (deuda > 0) {
+    estados.push({ tipo: "debe_extras", texto: `Debe ${formatearPesos(deuda)} de extras`, cuotaActual: null });
+  }
+
+  if (alumna.modalidad === "libre") {
+    estados.push({ tipo: "libre", texto: "Libre", cuotaActual: null });
+  } else {
+    const suscripciones = suscripcionesACobrar(alumna);
+    if (suscripciones.length === 0) {
+      estados.push({ tipo: "sin_pagos", texto: "Sin turno asignado", cuotaActual: null });
+    }
+    estados.push(...suscripciones.map((s) => estadoSuscripcion(s, hoy)));
+  }
+
+  return estados.sort((a, b) => gravedad(a.tipo) - gravedad(b.tipo))[0];
 }
 
 // ---------- Agrupado por turno (como el cuaderno de Yani) ----------
 
-const GRUPOS_DE_DIAS = [
-  { clave: "lmv", etiqueta: "Lunes, miércoles y viernes", dias: ["lunes", "miercoles", "viernes"] },
-  { clave: "mj", etiqueta: "Martes y jueves", dias: ["martes", "jueves"] },
-  { clave: "finde", etiqueta: "Sábado y domingo", dias: ["sabado", "domingo"] },
-] as const;
-
-export interface Turno {
-  clave: string; // "lmv-19:30"
-  etiqueta: string; // "Lunes, miércoles y viernes · 19:30 hs"
-  horario: string;
-  alumnas: Alumna[];
-  /** Lugares ocupados por alumnas mensuales en el día más lleno del turno. */
-  ocupacionMaxima: number;
+export interface FilaTurno {
+  alumna: Alumna;
+  suscripcion: Suscripcion;
 }
 
-function grupoDelDia(dia: string) {
-  return GRUPOS_DE_DIAS.find((grupo) => (grupo.dias as readonly string[]).includes(dia)) ?? GRUPOS_DE_DIAS[0];
+export interface GrupoTurno {
+  turno: Turno;
+  filas: FilaTurno[];
+  /** Lugares ocupados en el día más lleno del turno (sobre todas las alumnas, no solo las filtradas). */
+  ocupacion: number;
+}
+
+/** Lugares ocupados en el día más lleno de un turno: solo alumnas mensuales activas con suscripción activa. */
+export function ocupacionTurno(turno: Turno, alumnas: Alumna[]): number {
+  const conteo = new Map<string, number>();
+  for (const alumna of alumnas) {
+    if (!alumna.activa || alumna.modalidad !== "mensual") continue;
+    const suscripcion = alumna.suscripciones.find((s) => s.activa && s.turnoId === turno.id);
+    if (!suscripcion) continue;
+    for (const dia of suscripcion.dias) conteo.set(dia, (conteo.get(dia) ?? 0) + 1);
+  }
+  return Math.max(0, ...conteo.values());
 }
 
 /**
- * Arma los turnos a partir de las inscripciones. Una alumna que va, por
- * ejemplo, lunes 19:30 y jueves 19:30 aparece en los dos turnos (como en
- * el cuaderno). Las que no tienen días cargados van a "Sin turno asignado".
+ * Arma la lista por turno. Una alumna que va a dos turnos aparece en los dos
+ * (como en el cuaderno). `visibles` son las que pasan el buscador y el filtro;
+ * la ocupación se calcula siempre sobre todas.
  */
-export function agruparPorTurno(alumnas: Alumna[]): { turnos: Turno[]; sinTurno: Alumna[] } {
-  const porClave = new Map<string, Turno & { conteoPorDia: Map<string, number> }>();
-  const sinTurno: Alumna[] = [];
+export function agruparPorTurno(
+  turnos: Turno[],
+  todas: Alumna[],
+  visibles: Alumna[]
+): { grupos: GrupoTurno[]; libres: Alumna[]; sinTurno: Alumna[] } {
+  const ordenarPorNombre = (a: Alumna, b: Alumna) => a.nombre.localeCompare(b.nombre, "es");
 
-  for (const alumna of alumnas) {
-    if (alumna.inscripciones.length === 0) {
-      sinTurno.push(alumna);
-      continue;
-    }
-    const clavesDeEstaAlumna = new Set<string>();
-    for (const inscripcion of alumna.inscripciones) {
-      const grupo = grupoDelDia(inscripcion.dia);
-      const clave = `${grupo.clave}-${inscripcion.horario}`;
-      let turno = porClave.get(clave);
-      if (!turno) {
-        turno = {
-          clave,
-          etiqueta: `${grupo.etiqueta} · ${inscripcion.horario} hs`,
-          horario: inscripcion.horario,
-          alumnas: [],
-          ocupacionMaxima: 0,
-          conteoPorDia: new Map(),
-        };
-        porClave.set(clave, turno);
-      }
-      if (!clavesDeEstaAlumna.has(clave)) {
-        turno.alumnas.push(alumna);
-        clavesDeEstaAlumna.add(clave);
-      }
-      if (alumna.modalidad === "mensual") {
-        turno.conteoPorDia.set(inscripcion.dia, (turno.conteoPorDia.get(inscripcion.dia) ?? 0) + 1);
-      }
-    }
-  }
+  const grupos = turnos
+    .filter((t) => t.activo)
+    .map((turno) => ({
+      turno,
+      ocupacion: ocupacionTurno(turno, todas),
+      filas: visibles
+        .filter((a) => a.modalidad === "mensual")
+        .flatMap((alumna) =>
+          alumna.suscripciones
+            .filter((s) => s.activa && s.turnoId === turno.id)
+            .map((suscripcion) => ({ alumna, suscripcion }))
+        )
+        .sort((a, b) => ordenarPorNombre(a.alumna, b.alumna)),
+    }));
 
-  const ordenGrupo = (clave: string) => GRUPOS_DE_DIAS.findIndex((g) => clave.startsWith(g.clave + "-"));
-  const turnos = [...porClave.values()]
-    .map(({ conteoPorDia, ...turno }) => ({
-      ...turno,
-      ocupacionMaxima: Math.max(0, ...conteoPorDia.values()),
-      alumnas: turno.alumnas.sort((a, b) => a.nombre.localeCompare(b.nombre, "es")),
-    }))
-    .sort((a, b) => ordenGrupo(a.clave) - ordenGrupo(b.clave) || a.horario.localeCompare(b.horario));
+  const libres = visibles.filter((a) => a.modalidad === "libre").sort(ordenarPorNombre);
+  const idsTurnosActivos = new Set(turnos.filter((t) => t.activo).map((t) => t.id));
+  const sinTurno = visibles
+    .filter((a) => a.modalidad === "mensual" && !a.suscripciones.some((s) => s.activa && idsTurnosActivos.has(s.turnoId)))
+    .sort(ordenarPorNombre);
 
-  return { turnos, sinTurno: sinTurno.sort((a, b) => a.nombre.localeCompare(b.nombre, "es")) };
+  return { grupos, libres, sinTurno };
 }
 
-/** Días de una alumna dentro de un turno, abreviados: "L, M, V". */
-export function diasDeLaAlumnaEnTurno(alumna: Alumna, turno: Turno): string {
-  const dias = alumna.inscripciones.filter((i) => `${grupoDelDia(i.dia).clave}-${i.horario}` === turno.clave);
-  return DIAS_SEMANA.filter((d) => dias.some((i) => i.dia === d.clave))
-    .map((d) => d.etiqueta.slice(0, 3))
-    .join(", ");
+/** Días de una suscripción, abreviados: "L, V". */
+export function diasCortos(dias: string[]): string {
+  return abreviarDias(dias).replaceAll("-", ", ");
 }
 
 // ---------- WhatsApp a la alumna ----------
@@ -245,20 +272,39 @@ export function linkWhatsappAlumna(alumna: Alumna, mensaje: string): string | nu
   return `https://wa.me/${numero}?text=${encodeURIComponent(mensaje)}`;
 }
 
-/** Recordatorio de pago listo para mandar, según el estado de la alumna. */
-export function mensajeRecordatorio(alumna: Alumna, estado: EstadoAlumna): string {
+function unirConY(partes: string[]): string {
+  if (partes.length <= 1) return partes.join("");
+  return `${partes.slice(0, -1).join(", ")} y ${partes[partes.length - 1]}`;
+}
+
+/** Recordatorio listo para mandar, con todo lo que tiene pendiente (cuotas y extras). */
+export function mensajeRecordatorio(alumna: Alumna, turnosPorId: Map<string, Turno>): string {
   const nombre = alumna.nombre.split(" ")[0];
-  const cuota = estado.cuotaActual;
-  if (estado.tipo === "debe_saldo" && cuota) {
-    return `Hola ${nombre}! Te escribo por la cuota de Jumping: te quedan ${formatearPesos(cuota.saldo)} por pagar. Cualquier cosa avisame 😊`;
+  const suscripciones = alumna.modalidad === "mensual" ? suscripcionesACobrar(alumna) : [];
+  const nombrarTurno = suscripciones.length > 1;
+  const partes: string[] = [];
+
+  for (const suscripcion of suscripciones) {
+    const estado = estadoSuscripcion(suscripcion);
+    const turno = turnosPorId.get(suscripcion.turnoId);
+    const deTurno = nombrarTurno && turno ? ` de ${etiquetaTurno(turno)}` : "";
+    const cuota = estado.cuotaActual;
+    if (estado.tipo === "debe_saldo" && cuota) {
+      partes.push(`te quedan ${formatearPesos(cuota.saldo)} de la cuota${deTurno}`);
+    } else if (estado.tipo === "vencida" && cuota) {
+      partes.push(`la cuota${deTurno} venció el ${formatearFechaCorta(cuota.vence)} (${formatearPesos(suscripcion.monto)})`);
+    } else if (estado.tipo === "por_vencer" && cuota) {
+      partes.push(`la cuota${deTurno} vence el ${formatearFechaCorta(cuota.vence)} (${formatearPesos(suscripcion.monto)})`);
+    } else if (estado.tipo === "sin_pagos") {
+      partes.push(`la cuota${deTurno} es de ${formatearPesos(suscripcion.monto)}`);
+    }
   }
-  if (estado.tipo === "vencida" && cuota) {
-    return `Hola ${nombre}! Te recuerdo que la cuota de Jumping venció el ${formatearFechaCorta(cuota.vence)}. Son ${formatearPesos(alumna.montoAcordado)}. Cualquier cosa avisame 😊`;
+  for (const extra of alumna.extras) {
+    if (extra.saldo > 0) partes.push(`te quedan ${formatearPesos(extra.saldo)} de ${extra.concepto}`);
   }
-  if (estado.tipo === "por_vencer" && cuota) {
-    return `Hola ${nombre}! Te aviso que la cuota de Jumping vence el ${formatearFechaCorta(cuota.vence)}. Son ${formatearPesos(alumna.montoAcordado)}. Gracias!`;
-  }
-  return `Hola ${nombre}! Te escribo por la cuota de Jumping: son ${formatearPesos(alumna.montoAcordado)}. Gracias!`;
+
+  if (partes.length === 0) return `Hola ${nombre}!`;
+  return `Hola ${nombre}! Te escribo por Jumping: ${unirConY(partes)}. Cualquier cosa avisame 😊`;
 }
 
 // ---------- Acceso a datos ----------
@@ -266,40 +312,75 @@ export function mensajeRecordatorio(alumna: Alumna, estado: EstadoAlumna): strin
 interface FilaAlumnaConRelaciones {
   id: string;
   nombre: string;
-  telefono: string | null;
+  telefono: string;
   notas: string | null;
   modalidad: Modalidad;
-  paquete_id: string | null;
   monto_acordado: number;
   activa: boolean;
-  inscripciones: { id: string; dia: string; horario: string }[] | null;
-  cuotas: { id: string; vigente_desde: string; vence: string; monto: number }[] | null;
-  pagos: { id: string; cuota_id: string | null; monto: number; fecha_pago: string; medio: MedioPago }[] | null;
+  motivo_baja: string | null;
+  suscripciones:
+    | {
+        id: string;
+        turno_id: string;
+        dias: string[];
+        monto: number;
+        activa: boolean;
+        cuotas: { id: string; vigente_desde: string; vence: string; monto: number }[] | null;
+      }[]
+    | null;
+  extras: { id: string; tipo: TipoExtra; concepto: string; monto: number; fecha: string }[] | null;
+  pagos:
+    | { id: string; cuota_id: string | null; extra_id: string | null; monto: number; fecha_pago: string; medio: MedioPago }[]
+    | null;
 }
 
 function aAlumna(fila: FilaAlumnaConRelaciones): Alumna {
   const pagos: Pago[] = (fila.pagos ?? [])
-    .map((p) => ({ id: p.id, cuotaId: p.cuota_id, monto: p.monto, fechaPago: p.fecha_pago, medio: p.medio }))
+    .map((p) => ({
+      id: p.id,
+      cuotaId: p.cuota_id,
+      extraId: p.extra_id,
+      monto: p.monto,
+      fechaPago: p.fecha_pago,
+      medio: p.medio,
+    }))
     .sort((a, b) => b.fechaPago.localeCompare(a.fechaPago));
 
-  const cuotas: Cuota[] = (fila.cuotas ?? [])
-    .map((c) => {
-      const pagado = pagos.filter((p) => p.cuotaId === c.id).reduce((total, p) => total + p.monto, 0);
-      return { id: c.id, vigenteDesde: c.vigente_desde, vence: c.vence, monto: c.monto, pagado, saldo: c.monto - pagado };
+  const pagadoPor = (clave: "cuotaId" | "extraId", id: string) =>
+    pagos.filter((p) => p[clave] === id).reduce((total, p) => total + p.monto, 0);
+
+  const suscripciones: Suscripcion[] = (fila.suscripciones ?? []).map((s) => ({
+    id: s.id,
+    turnoId: s.turno_id,
+    dias: s.dias,
+    monto: s.monto,
+    activa: s.activa,
+    cuotas: (s.cuotas ?? [])
+      .map((c) => {
+        const pagado = pagadoPor("cuotaId", c.id);
+        return { id: c.id, vigenteDesde: c.vigente_desde, vence: c.vence, monto: c.monto, pagado, saldo: c.monto - pagado };
+      })
+      .sort((a, b) => b.vigenteDesde.localeCompare(a.vigenteDesde)),
+  }));
+
+  const extras: Extra[] = (fila.extras ?? [])
+    .map((e) => {
+      const pagado = pagadoPor("extraId", e.id);
+      return { id: e.id, tipo: e.tipo, concepto: e.concepto, monto: e.monto, fecha: e.fecha, pagado, saldo: e.monto - pagado };
     })
-    .sort((a, b) => b.vigenteDesde.localeCompare(a.vigenteDesde));
+    .sort((a, b) => b.fecha.localeCompare(a.fecha));
 
   return {
     id: fila.id,
     nombre: fila.nombre,
-    telefono: fila.telefono ?? "",
+    telefono: fila.telefono,
     notas: fila.notas ?? "",
     modalidad: fila.modalidad,
-    paqueteId: fila.paquete_id,
-    montoAcordado: fila.monto_acordado,
+    precioClase: fila.monto_acordado,
     activa: fila.activa,
-    inscripciones: (fila.inscripciones ?? []).map((i) => ({ id: i.id, dia: i.dia, horario: i.horario })),
-    cuotas,
+    motivoBaja: fila.motivo_baja ?? "",
+    suscripciones,
+    extras,
     pagos,
   };
 }
@@ -308,13 +389,20 @@ export async function obtenerAlumnas(supabase: SupabaseClient): Promise<Alumna[]
   const { data, error } = await supabase
     .from("alumnas")
     .select(
-      "id, nombre, telefono, notas, modalidad, paquete_id, monto_acordado, activa, " +
-        "inscripciones(id, dia, horario), cuotas(id, vigente_desde, vence, monto), " +
-        "pagos(id, cuota_id, monto, fecha_pago, medio)"
+      "id, nombre, telefono, notas, modalidad, monto_acordado, activa, motivo_baja, " +
+        "suscripciones(id, turno_id, dias, monto, activa, cuotas(id, vigente_desde, vence, monto)), " +
+        "extras(id, tipo, concepto, monto, fecha), " +
+        "pagos(id, cuota_id, extra_id, monto, fecha_pago, medio)"
     )
     .order("nombre");
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(mensajeDeError(error));
   return ((data ?? []) as unknown as FilaAlumnaConRelaciones[]).map(aAlumna);
+}
+
+export interface DatosSuscripcion {
+  turnoId: string;
+  dias: string[];
+  monto: number;
 }
 
 export interface DatosAlumna {
@@ -322,47 +410,48 @@ export interface DatosAlumna {
   telefono: string;
   notas: string;
   modalidad: Modalidad;
-  paqueteId: string | null;
-  montoAcordado: number;
-  inscripciones: { dia: string; horario: string }[];
-}
-
-/** Traduce los errores de la base a algo que Yani entienda. */
-export function mensajeDeError(error: { message: string }): string {
-  // Los errores propios (cupo lleno, montos) ya vienen escritos para Yani desde la base.
-  if (error.message.startsWith("JCY:")) return error.message.slice(4).trim();
-  if (error.message.includes("Failed to fetch") || error.message.includes("NetworkError")) {
-    return "No hay conexión. Revisá internet y probá de nuevo.";
-  }
-  return "Algo falló al guardar (" + error.message + "). Probá de nuevo.";
+  precioClase: number;
+  suscripciones: DatosSuscripcion[];
 }
 
 /**
- * Crea o actualiza la alumna y reemplaza sus días/horarios. Lo hace la
- * función `guardar_alumna` de la base, en una sola transacción: si un
- * turno está lleno no queda nada guardado a medias.
+ * Crea o actualiza la alumna y sus suscripciones. Lo hace la función
+ * `guardar_alumna` de la base, en una sola transacción: si un turno está
+ * lleno no queda nada guardado a medias. Las suscripciones que se sacan no se
+ * borran: se desactivan y conservan sus cuotas.
  */
-export async function guardarAlumna(
-  supabase: SupabaseClient,
-  id: string | null,
-  datos: DatosAlumna
-): Promise<string> {
+export async function guardarAlumna(supabase: SupabaseClient, id: string | null, datos: DatosAlumna): Promise<string> {
   const { data, error } = await supabase.rpc("guardar_alumna", {
     p_id: id,
     p_nombre: datos.nombre.trim(),
     p_telefono: datos.telefono.trim(),
     p_notas: datos.notas.trim(),
     p_modalidad: datos.modalidad,
-    p_paquete_id: datos.paqueteId,
-    p_monto_acordado: datos.montoAcordado,
-    p_inscripciones: datos.inscripciones,
+    p_monto_clase: datos.modalidad === "libre" ? datos.precioClase : 0,
+    p_suscripciones:
+      datos.modalidad === "mensual"
+        ? datos.suscripciones.map((s) => ({ turno_id: s.turnoId, dias: s.dias, monto: s.monto }))
+        : [],
   });
   if (error) throw new Error(mensajeDeError(error));
   return data as string;
 }
 
-export async function cambiarActiva(supabase: SupabaseClient, id: string, activa: boolean): Promise<void> {
-  const { error } = await supabase.from("alumnas").update({ activa, actualizada_en: new Date().toISOString() }).eq("id", id);
+/** Baja (con motivo opcional) o reactivación. Al reactivar, la base revisa que haya cupo. */
+export async function cambiarActiva(
+  supabase: SupabaseClient,
+  id: string,
+  activa: boolean,
+  motivoBaja: string = ""
+): Promise<void> {
+  const { error } = await supabase
+    .from("alumnas")
+    .update({
+      activa,
+      motivo_baja: activa ? null : motivoBaja.trim() || null,
+      actualizada_en: new Date().toISOString(),
+    })
+    .eq("id", id);
   if (error) throw new Error(mensajeDeError(error));
 }
 
@@ -370,19 +459,36 @@ export interface DatosPago {
   monto: number;
   fechaPago: string;
   medio: MedioPago;
+}
+
+export interface DatosPagoCuota extends DatosPago {
   /** Solo si el pago abre una cuota nueva: desde cuándo corre y cuánto es. */
   vigenteDesde: string | null;
   montoCuota: number | null;
 }
 
-export async function registrarPago(supabase: SupabaseClient, alumnaId: string, datos: DatosPago): Promise<void> {
-  const { error } = await supabase.rpc("registrar_pago", {
-    p_alumna_id: alumnaId,
+export async function registrarPagoCuota(
+  supabase: SupabaseClient,
+  suscripcionId: string,
+  datos: DatosPagoCuota
+): Promise<void> {
+  const { error } = await supabase.rpc("registrar_pago_cuota", {
+    p_suscripcion_id: suscripcionId,
     p_monto: datos.monto,
     p_fecha_pago: datos.fechaPago,
     p_medio: datos.medio,
     p_vigente_desde: datos.vigenteDesde,
     p_monto_cuota: datos.montoCuota,
+  });
+  if (error) throw new Error(mensajeDeError(error));
+}
+
+export async function registrarPagoClase(supabase: SupabaseClient, alumnaId: string, datos: DatosPago): Promise<void> {
+  const { error } = await supabase.rpc("registrar_pago_clase", {
+    p_alumna_id: alumnaId,
+    p_monto: datos.monto,
+    p_fecha_pago: datos.fechaPago,
+    p_medio: datos.medio,
   });
   if (error) throw new Error(mensajeDeError(error));
 }
