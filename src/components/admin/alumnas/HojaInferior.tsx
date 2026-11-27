@@ -1,0 +1,55 @@
+"use client";
+
+import { useEffect, type ReactNode } from "react";
+
+/**
+ * Panel que sube desde abajo (el formulario queda al alcance del pulgar).
+ * Se cierra con el botón, tocando afuera o con Escape. Sin librerías.
+ */
+export default function HojaInferior({
+  titulo,
+  onCerrar,
+  children,
+}: {
+  titulo: string;
+  onCerrar: () => void;
+  children: ReactNode;
+}) {
+  useEffect(() => {
+    function alApretarTecla(evento: KeyboardEvent) {
+      if (evento.key === "Escape") onCerrar();
+    }
+    document.addEventListener("keydown", alApretarTecla);
+    const overflowAnterior = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", alApretarTecla);
+      document.body.style.overflow = overflowAnterior;
+    };
+  }, [onCerrar]);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40" onClick={onCerrar}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={titulo}
+        onClick={(e) => e.stopPropagation()}
+        className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white px-4 pb-6 pt-3"
+      >
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-base font-semibold text-marca-negro">{titulo}</h2>
+          <button
+            type="button"
+            onClick={onCerrar}
+            aria-label="Cerrar"
+            className="flex h-11 w-11 items-center justify-center rounded-full text-xl text-zinc-500 active:bg-zinc-100"
+          >
+            ×
+          </button>
+        </div>
+        <div className="mt-2">{children}</div>
+      </div>
+    </div>
+  );
+}
