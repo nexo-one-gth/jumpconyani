@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, type ReactNode } from "react";
+import Icono from "@/components/admin/Icono";
 
 // Ventanas abiertas, de la más vieja a la más nueva: Escape cierra solo la de arriba.
 const pilaAbiertas: string[] = [];
@@ -54,9 +55,9 @@ export default function HojaInferior({
             type="button"
             onClick={onCerrar}
             aria-label="Cerrar"
-            className="flex h-11 w-11 items-center justify-center rounded-full text-xl text-zinc-500 active:bg-zinc-100"
+            className="flex h-11 w-11 items-center justify-center rounded-full text-zinc-500 active:bg-zinc-100"
           >
-            ×
+            <Icono nombre="cerrar" />
           </button>
         </div>
         <div className="mt-2">{children}</div>

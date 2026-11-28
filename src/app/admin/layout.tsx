@@ -20,7 +20,7 @@ export default function LayoutPanel({ children }: { children: ReactNode }) {
           className="object-cover object-[50%_25%] opacity-[0.10]"
         />
       </div>
-      <div className="relative z-[1] flex flex-1 flex-col">{children}</div>
+      <div className="relative z-[1] flex flex-1 flex-col tabular-nums">{children}</div>
     </>
   );
 }

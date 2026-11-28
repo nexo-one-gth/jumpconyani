@@ -6,6 +6,7 @@ import { DIAS_SEMANA } from "@/lib/dias";
 import { formatearPesos, guardarAlumna, ocupacionTurno, parsearPesos, type Alumna, type Modalidad } from "@/lib/alumnas";
 import { etiquetaTurno, type Turno } from "@/lib/turnos";
 import ChipsDias from "@/components/admin/ChipsDias";
+import Icono from "@/components/admin/Icono";
 import HojaInferior from "./HojaInferior";
 
 interface SuscripcionEnEdicion {
@@ -63,7 +64,7 @@ function OpcionTurno({
               elegida ? "border-marca-negro bg-marca-negro text-white" : "border-zinc-300"
             }`}
           >
-            {elegida ? "✓" : ""}
+            {elegida && <Icono nombre="tilde" className="h-3.5 w-3.5" />}
           </span>
           <span className="text-sm font-semibold text-marca-negro">{etiquetaTurno(turno)}</span>
         </span>

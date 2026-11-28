@@ -17,13 +17,13 @@ const PANTALLAS = [
 /** `actual` puede ser una pantalla que no está en el menú (queda sin marcar). */
 export default function NavPanel({ actual }: { actual: string }) {
   return (
-    <nav aria-label="Pantallas del panel" className="mt-4 flex gap-x-5 overflow-x-auto border-b border-zinc-200">
+    <nav aria-label="Pantallas del panel" className="mt-4 flex gap-x-4 overflow-x-auto border-b border-zinc-200">
       {PANTALLAS.map((pantalla) =>
         pantalla.clave === actual ? (
           <span
             key={pantalla.clave}
             aria-current="page"
-            className="-mb-px flex h-11 shrink-0 items-center border-b-2 border-marca-negro text-sm font-semibold text-marca-negro"
+            className="-mb-px flex h-11 shrink-0 items-center border-b-2 border-marca-negro px-1 text-sm font-semibold text-marca-negro"
           >
             {pantalla.etiqueta}
           </span>
@@ -31,7 +31,7 @@ export default function NavPanel({ actual }: { actual: string }) {
           <Link
             key={pantalla.clave}
             href={pantalla.href}
-            className="-mb-px flex h-11 shrink-0 items-center border-b-2 border-transparent text-sm font-medium text-zinc-500 active:text-marca-negro"
+            className="-mb-px flex h-11 shrink-0 items-center rounded-md border-b-2 border-transparent px-1 text-sm font-medium text-zinc-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-marca-negro active:text-marca-negro"
           >
             {pantalla.etiqueta}
           </Link>

@@ -37,7 +37,7 @@ function normalizar(texto: string): string {
 
 function SeccionLista({ titulo, detalle, alerta, children }: { titulo: string; detalle?: string; alerta?: boolean; children: ReactNode }) {
   return (
-    <section className="rounded-2xl border border-zinc-200 px-3 pt-3">
+    <section className="rounded-2xl border border-zinc-200 bg-white/85 px-3 pt-3">
       <div className="flex items-baseline justify-between gap-2">
         <h2 className="text-sm font-semibold text-marca-negro">{titulo}</h2>
         {detalle && (
@@ -333,7 +333,7 @@ export default function PanelAlumnas() {
             >
               {verBajas ? "Ocultar" : "Ver"} alumnas dadas de baja ({bajas.length})
             </button>
-            {verBajas && <ul className="rounded-2xl border border-zinc-200 px-3">{bajas.map((alumna) => tarjeta(alumna))}</ul>}
+            {verBajas && <ul className="rounded-2xl border border-zinc-200 bg-white/85 px-3">{bajas.map((alumna) => tarjeta(alumna))}</ul>}
           </section>
         )}
       </div>

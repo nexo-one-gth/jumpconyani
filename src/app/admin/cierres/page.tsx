@@ -8,6 +8,7 @@ import { compararTurnos, etiquetaTurno, obtenerTurnos, type Turno } from "@/lib/
 import { capitalizar, nombreMes, obtenerMeses, periodoActual, type MesAbierto } from "@/lib/meses";
 import { calcularCierres, type CierreMes } from "@/lib/cierres";
 import NavPanel from "@/components/admin/NavPanel";
+import Icono from "@/components/admin/Icono";
 
 function Cifra({ titulo, valor, destacado }: { titulo: string; valor: number; destacado?: boolean }) {
   return (
@@ -52,16 +53,14 @@ function TarjetaCierre({ cierre, turnosPorId }: { cierre: CierreMes; turnosPorId
   });
 
   return (
-    <li className="rounded-2xl border border-zinc-200 p-3">
+    <li className="rounded-2xl border border-zinc-200 bg-white/85 p-3">
       <button type="button" onClick={() => setAbierta((a) => !a)} aria-expanded={abierta} className="flex w-full flex-col gap-2 text-left">
         <span className="flex flex-col gap-0.5">
           <span className="flex items-center gap-1.5 text-base font-semibold text-marca-negro">
-            <span aria-hidden="true" className={`text-xs text-zinc-400 transition-transform duration-150 ${abierta ? "rotate-90" : ""}`}>
-              ▶
-            </span>
+            <Icono nombre="derecha" className={`h-4 w-4 text-zinc-400 transition-transform duration-150 ${abierta ? "rotate-90" : ""}`} />
             {capitalizar(nombreMes(cierre.periodo))}
           </span>
-          <span className="pl-[18px] text-xs text-zinc-500">
+          <span className="pl-[22px] text-xs text-zinc-500">
             {[
               enCurso ? "En curso" : !cierre.abierto ? "Sin abrir" : null,
               cierre.cuotas > 0 ? `${cierre.pagas}/${cierre.cuotas} cuotas pagas` : null,

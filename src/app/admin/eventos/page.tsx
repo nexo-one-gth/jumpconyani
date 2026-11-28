@@ -26,7 +26,7 @@ function TarjetaEvento({ evento, anotadas, onVer }: { evento: Evento; anotadas: 
 
   return (
     <li>
-      <button type="button" onClick={onVer} className="flex w-full flex-col gap-1 rounded-2xl border border-zinc-200 p-3 text-left">
+      <button type="button" onClick={onVer} className="flex w-full flex-col gap-1 rounded-2xl border border-zinc-200 bg-white/85 p-3 text-left">
         <span className="flex items-baseline justify-between gap-2">
           <span className="text-base font-semibold text-marca-negro">{evento.nombre}</span>
           <span className="shrink-0 text-sm font-medium text-zinc-700">{valorEvento(evento.valor)}</span>

@@ -14,15 +14,29 @@
 
 html {
   -webkit-tap-highlight-color: transparent;
-  /* Para las anclas sueltas de la pagina (el boton "Ver horarios" del hero,
-     por ejemplo). El menu lateral no usa esto: anima el scroll el mismo
-     (ver MenuSecciones.tsx). El recorte por el header sticky lo pone cada
-     seccion con scroll-mt. */
+  /* Para las anclas sueltas de la pagina. El menu lateral no usa esto: anima
+     el scroll el mismo (ver MenuSecciones.tsx). El recorte por el header
+     sticky lo pone cada seccion con scroll-mt. */
   scroll-behavior: smooth;
 }
 
 body {
   font-family: var(--font-cuerpo);
+}
+
+/* Foco por teclado y selección de texto con la paleta de marca (en lugar de
+   los del navegador). En la capa base para que un componente pueda ajustarlo
+   con clases (por ejemplo, el menú del panel usa un anillo interno). */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-marca-negro);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--color-marca-rosa);
+    color: var(--color-marca-negro);
+  }
 }
 
 @layer components {
@@ -45,40 +59,8 @@ body {
   }
 }
 
-/* Cinta continua de sponsors dentro de la vista de un evento (ver
-   CintaSponsors.tsx). La lista se duplica en el componente y esto la
-   desplaza la mitad de su ancho, así el loop no se nota. */
-.cinta-sponsors-viewport {
-  overflow: hidden;
-  -webkit-mask-image: linear-gradient(90deg, transparent, black 8%, black 92%, transparent);
-  mask-image: linear-gradient(90deg, transparent, black 8%, black 92%, transparent);
-}
-
-.cinta-sponsors-track {
-  display: flex;
-  width: max-content;
-  gap: 1rem;
-  /* 50s (antes 24s): las cajas de logo se duplicaron de tamaño (22/8,
-     CintaSponsors.tsx) y el recorrido total es más largo. Sin este ajuste
-     la cinta se ve moviéndose más rápido que antes. */
-  animation: cinta-sponsors 50s linear infinite;
-}
-
-@keyframes cinta-sponsors {
-  from {
-    transform: translateX(0);
-  }
-  to {
-    transform: translateX(-50%);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
-  }
-
-  .cinta-sponsors-track {
-    animation: none;
   }
 }

@@ -17,6 +17,7 @@ import {
 } from "@/lib/meses";
 import NavPanel from "@/components/admin/NavPanel";
 import SelectorMes from "@/components/admin/SelectorMes";
+import Icono from "@/components/admin/Icono";
 import FormularioTurno from "@/components/admin/turnos/FormularioTurno";
 import AlumnasDelTurno from "@/components/admin/turnos/AlumnasDelTurno";
 
@@ -64,8 +65,11 @@ function FilaTurnoMes({
             <span className="text-xs font-medium text-amber-700">Tiene alumnas: este mes no se les cobra</span>
           )}
         </span>
-        <span className={`shrink-0 text-sm font-medium ${ocupacion >= turno.cupo ? "text-marca-rojo" : "text-zinc-600"}`}>
-          {ocupacion}/{turno.cupo} ›
+        <span
+          className={`flex shrink-0 items-center gap-0.5 text-sm font-medium ${ocupacion >= turno.cupo ? "text-marca-rojo" : "text-zinc-600"}`}
+        >
+          {ocupacion}/{turno.cupo}
+          <Icono nombre="derecha" className="h-4 w-4 text-zinc-400" />
         </span>
       </button>
       <button
@@ -115,7 +119,7 @@ function AbrirMes({
   }
 
   return (
-    <section className="mt-4 rounded-2xl border border-zinc-200 p-3">
+    <section className="mt-4 rounded-2xl border border-zinc-200 bg-white/85 p-3">
       <h2 className="text-sm font-semibold text-marca-negro">¿Qué turnos se dan en {nombreMesCorto(periodo)}?</h2>
       <p className="mt-1 text-xs text-zinc-500">
         Al abrir el mes se le genera la cuota a cada alumna de estos turnos (vence el día 10). Después podés sumar o sacar turnos.
@@ -277,7 +281,7 @@ export default function PanelTurnos() {
       )}
 
       {turnos !== null && mesAbierto && (
-        <ul className="mt-4 rounded-2xl border border-zinc-200 px-3">
+        <ul className="mt-4 rounded-2xl border border-zinc-200 bg-white/85 px-3">
           {activos.map((turno) => {
             const seDa = mesAbierto.turnoIds.includes(turno.id);
             return (
@@ -306,7 +310,7 @@ export default function PanelTurnos() {
             {verInactivos ? "Ocultar" : "Ver"} turnos que ya no se dan ({inactivos.length})
           </button>
           {verInactivos && (
-            <ul className="rounded-2xl border border-zinc-200 px-3">
+            <ul className="rounded-2xl border border-zinc-200 bg-white/85 px-3">
               {inactivos.map((turno) => (
                 <li key={turno.id} className="border-b border-zinc-100 last:border-b-0">
                   <button type="button" onClick={() => setEditando(turno)} className="flex min-h-14 w-full items-center py-2 text-left">
