@@ -112,6 +112,13 @@ export default function PanelAlumnas() {
     });
   }, [activas, busqueda, filtro, periodo]);
 
+  // Alumnas con turno que este mes no se da: no tienen cuota y no aparecen en "Para cobrar".
+  // Se cuenta sobre todas (no solo las filtradas) para avisar arriba aunque haya búsqueda.
+  const sinCuotaPorTurno = useMemo(
+    () => (turnosDelMes ? agruparPorTurno(turnos, activas, activas, turnosDelMes).fueraDelMes.length : 0),
+    [turnos, activas, turnosDelMes]
+  );
+
   const { grupos, libres, sinTurno, fueraDelMes } = useMemo(
     () => agruparPorTurno(turnos, activas, visibles, turnosDelMes),
     [turnos, activas, visibles, turnosDelMes]
@@ -211,6 +218,17 @@ export default function PanelAlumnas() {
             Turnos
           </Link>
           . Igual podés cobrar: la cuota se crea en el momento.
+        </p>
+      )}
+
+      {sinCuotaPorTurno > 0 && (
+        <p className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+          {sinCuotaPorTurno === 1 ? "1 alumna tiene" : `${sinCuotaPorTurno} alumnas tienen`} un turno que en {nombreMesCorto(periodo)}{" "}
+          figura como que no se da: no tienen cuota y no aparecen en “Para cobrar”. Si sí se da, habilitalo en{" "}
+          <Link href="/admin/turnos" className="font-semibold underline">
+            Turnos
+          </Link>
+          .
         </p>
       )}
 

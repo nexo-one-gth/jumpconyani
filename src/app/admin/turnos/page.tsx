@@ -56,9 +56,14 @@ function FilaTurnoMes({
         type="button"
         onClick={onVer}
         aria-label={`Ver alumnas de ${etiquetaTurno(turno)}`}
-        className={`flex min-h-12 min-w-0 flex-1 items-center justify-between gap-2 text-left ${seDa ? "" : "opacity-50"}`}
+        className={`flex min-h-12 min-w-0 flex-1 items-center justify-between gap-2 text-left ${seDa || ocupacion > 0 ? "" : "opacity-50"}`}
       >
-        <DatosTurno turno={turno} />
+        <span className="flex min-w-0 flex-col">
+          <DatosTurno turno={turno} />
+          {!seDa && ocupacion > 0 && (
+            <span className="text-xs font-medium text-amber-700">Tiene alumnas: este mes no se les cobra</span>
+          )}
+        </span>
         <span className={`shrink-0 text-sm font-medium ${ocupacion >= turno.cupo ? "text-marca-rojo" : "text-zinc-600"}`}>
           {ocupacion}/{turno.cupo} ›
         </span>

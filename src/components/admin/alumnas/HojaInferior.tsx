@@ -1,10 +1,14 @@
 "use client";
 
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useId, type ReactNode } from "react";
+
+// Ventanas abiertas, de la más vieja a la más nueva: Escape cierra solo la de arriba.
+const pilaAbiertas: string[] = [];
 
 /**
  * Panel que sube desde abajo (el formulario queda al alcance del pulgar).
- * Se cierra con el botón, tocando afuera o con Escape. Sin librerías.
+ * Se cierra con el botón, tocando afuera o con Escape. Puede abrirse una
+ * encima de otra (por ejemplo, cobrar desde la ficha). Sin librerías.
  */
 export default function HojaInferior({
   titulo,
@@ -15,18 +19,25 @@ export default function HojaInferior({
   onCerrar: () => void;
   children: ReactNode;
 }) {
+  const id = useId();
+
   useEffect(() => {
-    function alApretarTecla(evento: KeyboardEvent) {
-      if (evento.key === "Escape") onCerrar();
-    }
-    document.addEventListener("keydown", alApretarTecla);
+    pilaAbiertas.push(id);
     const overflowAnterior = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
-      document.removeEventListener("keydown", alApretarTecla);
+      pilaAbiertas.splice(pilaAbiertas.indexOf(id), 1);
       document.body.style.overflow = overflowAnterior;
     };
-  }, [onCerrar]);
+  }, [id]);
+
+  useEffect(() => {
+    function alApretarTecla(evento: KeyboardEvent) {
+      if (evento.key === "Escape" && pilaAbiertas[pilaAbiertas.length - 1] === id) onCerrar();
+    }
+    document.addEventListener("keydown", alApretarTecla);
+    return () => document.removeEventListener("keydown", alApretarTecla);
+  }, [id, onCerrar]);
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40" onClick={onCerrar}>
