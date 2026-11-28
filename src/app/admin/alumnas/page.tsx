@@ -19,6 +19,7 @@ import {
 import { etiquetaTurno, obtenerTurnos, type Turno } from "@/lib/turnos";
 import type { Extra } from "@/lib/extras";
 import { capitalizar, nombreMes, nombreMesCorto, obtenerMeses, periodoActual, type MesAbierto } from "@/lib/meses";
+import { anotadasPorEvento, obtenerEventos, ocupadosTransporte, type Evento } from "@/lib/eventos";
 import NavPanel from "@/components/admin/NavPanel";
 import SelectorMes from "@/components/admin/SelectorMes";
 import TarjetaAlumna from "@/components/admin/alumnas/TarjetaAlumna";
@@ -55,6 +56,7 @@ export default function PanelAlumnas() {
   const [alumnas, setAlumnas] = useState<Alumna[] | null>(null);
   const [turnos, setTurnos] = useState<Turno[]>([]);
   const [meses, setMeses] = useState<MesAbierto[]>([]);
+  const [eventos, setEventos] = useState<Evento[]>([]);
   const [periodo, setPeriodo] = useState(periodoActual);
   const [error, setError] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -74,12 +76,13 @@ export default function PanelAlumnas() {
 
   useEffect(() => {
     let vigente = true;
-    Promise.all([obtenerAlumnas(supabase), obtenerTurnos(supabase), obtenerMeses(supabase)])
-      .then(([listaAlumnas, listaTurnos, listaMeses]) => {
+    Promise.all([obtenerAlumnas(supabase), obtenerTurnos(supabase), obtenerMeses(supabase), obtenerEventos(supabase)])
+      .then(([listaAlumnas, listaTurnos, listaMeses, listaEventos]) => {
         if (!vigente) return;
         setAlumnas(listaAlumnas);
         setTurnos(listaTurnos);
         setMeses(listaMeses);
+        setEventos(listaEventos);
         setError(null);
       })
       .catch((e: unknown) => {
@@ -97,6 +100,12 @@ export default function PanelAlumnas() {
   }, [supabase, claveRecarga]);
 
   const turnosPorId = useMemo(() => new Map(turnos.map((t) => [t.id, t])), [turnos]);
+  // Lugares ocupados del transporte de cada evento (sobre todas las alumnas, para el cupo).
+  const ocupadosPorEvento = useMemo(() => {
+    const mapa = new Map<string, number>();
+    for (const [eventoId, anotadas] of anotadasPorEvento(alumnas ?? [])) mapa.set(eventoId, ocupadosTransporte(anotadas));
+    return mapa;
+  }, [alumnas]);
   const mesAbierto = meses.find((m) => m.periodo === periodo) ?? null;
   const turnosDelMes = useMemo(() => (mesAbierto ? new Set(mesAbierto.turnoIds) : null), [mesAbierto]);
   const activas = useMemo(() => (alumnas ?? []).filter((a) => a.activa), [alumnas]);
@@ -375,6 +384,9 @@ export default function PanelAlumnas() {
           alumnaId={extraEnEdicion.alumna.id}
           nombreAlumna={extraEnEdicion.alumna.nombre}
           extra={extraEnEdicion.extra}
+          eventos={eventos}
+          ocupadosTransporte={ocupadosPorEvento}
+          eventosDeLaAlumna={new Set(extraEnEdicion.alumna.extras.flatMap((x) => (x.eventoId ? [x.eventoId] : [])))}
           onCerrar={() => setExtraEnEdicion(null)}
           onListo={(mensaje, esError) => {
             alTerminar(mensaje, esError);

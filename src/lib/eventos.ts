@@ -1,148 +1,152 @@
-// Datos de eventos y masterclasses.
-// A diferencia de las clases semanales (que se gestionan por WhatsApp), un
-// evento ya está cerrado de antemano: fecha, lugar y precio se conocen de
-// entrada, así que la ficha se explica sola. Ver PRODUCT.md, sección
-// "Por qué el evento cuenta todo y la clase no".
+// Eventos (panel de Yani): masterclasses y salidas que se les cobran a las
+// alumnas como extra. Son internos (no se muestran en el sitio).
 //
-// Los eventos se cargan y editan desde /admin/eventos (tabla `eventos` en
-// Supabase). Se usa el mismo cliente "plano" que configuracionHome.ts: estas
-// funciones las llaman Server Components async (createBrowserClient de
-// @supabase/ssr rompería ahí porque espera `document`).
+// Cada evento tiene nombre, dirección, fecha, hora, valor y, si hay,
+// transporte (salida, cupo y valor). Una alumna se anota desde su ficha
+// (Agregar extra > Evento), eligiendo entre los vigentes; si va en el
+// transporte, el extra suma su valor y ocupa un lugar del cupo.
+//
+// Tabla `eventos_cobro`; guardar/borrar con funciones de la base para
+// validar el cupo del transporte. El módulo de eventos viejo (tabla `eventos`,
+// con flyer, profesoras y sponsors) se ocultó; sus datos quedan en la base.
 
-import { createClient } from "@supabase/supabase-js";
-
-export type FlyerEvento =
-  | { tipo: "imagen"; src: string; ancho: number; alto: number; alt: string }
-  | { tipo: "video"; src: string };
-
-export interface OpcionTraslado {
-  titulo: string;
-  detalle: string;
-}
-
-/** Íconos disponibles para los beneficios de la propuesta a sponsors
- * (ver IconosBeneficio.tsx). Set fijo para que Yani elija de un desplegable
- * y no tenga que subir imágenes. */
-export const ICONOS_BENEFICIO = ["bandera", "remera", "redes", "radio", "camara"] as const;
-export type IconoBeneficio = (typeof ICONOS_BENEFICIO)[number];
-
-export interface BeneficioSponsor {
-  icono: IconoBeneficio;
-  texto: string;
-}
-
-/** Propuesta de sponsoreo que se muestra en /sponsors/[token] antes del
- * formulario. Se carga por evento desde el panel; si está vacía, la sección
- * no se muestra. Todos los campos son opcionales por separado. */
-export interface PropuestaSponsors {
-  descripcion?: string;
-  aporte?: string;
-  premio?: string;
-  beneficios?: BeneficioSponsor[];
-  cierre?: string;
-}
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { mensajeDeError } from "@/lib/errores";
+import { formatearPesos, hoyISO, type Alumna } from "@/lib/alumnas";
 
 export interface Evento {
   id: string;
-  slug: string;
-  titulo: string;
-  flyer: FlyerEvento;
-  /** Texto para mostrar tal cual (soporta rangos: "6, 7 y 8 de noviembre"). */
-  fecha: string;
-  /** Primer día del evento, solo para ordenar y para ocultar eventos ya pasados. */
-  fechaOrden: Date;
-  horario?: string;
-  /** Localidad conocida, no la dirección exacta (mismo criterio que MapaZona). */
-  direccion?: string;
-  observacion?: string;
-  precio?: string;
-  comoLlegar?: OpcionTraslado[];
-  propuestaSponsors?: PropuestaSponsors;
+  nombre: string;
+  direccion: string;
+  fecha: string; // "2026-12-13"
+  hora: string | null; // "14:30"
+  valor: number;
+  transporte: boolean;
+  transporteSalida: string | null;
+  transporteCupo: number | null;
+  transporteValor: number | null;
 }
 
-export interface FilaEvento {
+export interface DatosEvento {
+  nombre: string;
+  direccion: string;
+  fecha: string;
+  hora: string | null;
+  valor: number;
+  transporte: boolean;
+  transporteSalida: string;
+  transporteCupo: number | null;
+  transporteValor: number | null;
+}
+
+interface FilaEvento {
   id: string;
-  slug: string;
-  titulo: string;
-  flyer_src: string;
-  flyer_ancho: number;
-  flyer_alto: number;
-  flyer_alt: string;
+  nombre: string;
+  direccion: string;
   fecha: string;
-  fecha_orden: string;
-  horario: string | null;
-  direccion: string | null;
-  observacion: string | null;
-  precio: string | null;
-  como_llegar: OpcionTraslado[] | null;
-  propuesta_sponsors: PropuestaSponsors | null;
+  hora: string | null;
+  valor: number;
+  transporte: boolean;
+  transporte_salida: string | null;
+  transporte_cupo: number | null;
+  transporte_valor: number | null;
 }
 
-function clienteEventos() {
-  return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!);
+/** Vigente = de hoy en adelante. */
+export function esVigente(evento: Evento, hoy: string = hoyISO()): boolean {
+  return evento.fecha >= hoy;
 }
 
-export function filaAEvento(fila: FilaEvento): Evento {
-  // fecha_orden llega como "2026-09-26"; se arma la fecha local a mano para
-  // no correr el riesgo de que el huso horario la mueva un día (mismo
-  // criterio que src/app/admin/page.tsx).
-  const [anio, mes, dia] = fila.fecha_orden.split("-").map(Number);
+const DIAS_SEMANA_CORTOS = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
+const MESES_CORTOS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 
-  return {
-    id: fila.id,
-    slug: fila.slug,
-    titulo: fila.titulo,
-    flyer: {
-      tipo: "imagen",
-      src: fila.flyer_src,
-      ancho: fila.flyer_ancho,
-      alto: fila.flyer_alto,
-      alt: fila.flyer_alt,
-    },
-    fecha: fila.fecha,
-    fechaOrden: new Date(anio, mes - 1, dia),
-    horario: fila.horario ?? undefined,
-    direccion: fila.direccion ?? undefined,
-    observacion: fila.observacion ?? undefined,
-    precio: fila.precio ?? undefined,
-    comoLlegar: fila.como_llegar ?? undefined,
-    propuestaSponsors: fila.propuesta_sponsors ?? undefined,
-  };
+/** "sáb 13 dic · 14:30 hs" */
+export function fechaEvento(evento: Pick<Evento, "fecha" | "hora">): string {
+  const [anio, mes, dia] = evento.fecha.split("-").map(Number);
+  const diaSemana = DIAS_SEMANA_CORTOS[new Date(anio, mes - 1, dia).getDay()];
+  const texto = `${diaSemana} ${dia} ${MESES_CORTOS[mes - 1]}${anio !== new Date().getFullYear() ? ` ${anio}` : ""}`;
+  return evento.hora ? `${texto} · ${evento.hora} hs` : texto;
 }
 
-export const COLUMNAS_EVENTO =
-  "id, slug, titulo, flyer_src, flyer_ancho, flyer_alto, flyer_alt, fecha, fecha_orden, horario, direccion, observacion, precio, como_llegar, propuesta_sponsors";
-
-export async function obtenerEventoPorSlug(slug: string): Promise<Evento | undefined> {
-  const { data, error } = await clienteEventos()
-    .from("eventos")
-    .select(COLUMNAS_EVENTO)
-    .eq("slug", slug)
-    .maybeSingle();
-
-  if (error || !data) return undefined;
-  return filaAEvento(data);
+/** "$10.000" o "Gratis". */
+export function valorEvento(valor: number): string {
+  return valor > 0 ? formatearPesos(valor) : "Gratis";
 }
 
-/** Eventos de hoy en adelante, ordenados por fecha. No hace falta que Yani borre los vencidos a mano. */
-export async function eventosProximos(desde: Date = new Date()): Promise<Evento[]> {
-  const inicioDeHoy = new Date(desde.getFullYear(), desde.getMonth(), desde.getDate());
-  const fechaISO = `${inicioDeHoy.getFullYear()}-${String(inicioDeHoy.getMonth() + 1).padStart(2, "0")}-${String(inicioDeHoy.getDate()).padStart(2, "0")}`;
-
-  const { data, error } = await clienteEventos()
-    .from("eventos")
-    .select(COLUMNAS_EVENTO)
-    .gte("fecha_orden", fechaISO)
-    .order("fecha_orden", { ascending: true });
-
-  if (error || !data) return [];
-  return data.map(filaAEvento);
+export interface Anotada {
+  alumna: Alumna;
+  extraId: string;
+  conTransporte: boolean;
+  monto: number;
+  pagado: number;
+  saldo: number;
 }
 
-/** Todos los eventos (pasados y próximos), para el panel de administración. */
-export async function obtenerTodosLosEventos(): Promise<Evento[]> {
-  const { data, error } = await clienteEventos().from("eventos").select(COLUMNAS_EVENTO).order("fecha_orden", { ascending: true });
+/** Alumnas anotadas a cada evento (por sus extras), ordenadas por nombre. */
+export function anotadasPorEvento(alumnas: Alumna[]): Map<string, Anotada[]> {
+  const mapa = new Map<string, Anotada[]>();
+  for (const alumna of alumnas) {
+    for (const extra of alumna.extras) {
+      if (!extra.eventoId) continue;
+      const lista = mapa.get(extra.eventoId) ?? [];
+      lista.push({
+        alumna,
+        extraId: extra.id,
+        conTransporte: extra.conTransporte,
+        monto: extra.monto,
+        pagado: extra.pagado,
+        saldo: extra.saldo,
+      });
+      mapa.set(extra.eventoId, lista);
+    }
+  }
+  for (const lista of mapa.values()) lista.sort((a, b) => a.alumna.nombre.localeCompare(b.alumna.nombre, "es"));
+  return mapa;
+}
 
-  if (error || !data) return [];
-  return data.map(filaAEvento);
+/** Lugares ocupados del transporte de un evento. */
+export function ocupadosTransporte(anotadas: Anotada[] | undefined): number {
+  return (anotadas ?? []).filter((a) => a.conTransporte).length;
+}
+
+export async function obtenerEventos(supabase: SupabaseClient): Promise<Evento[]> {
+  const { data, error } = await supabase
+    .from("eventos_cobro")
+    .select("id, nombre, direccion, fecha, hora, valor, transporte, transporte_salida, transporte_cupo, transporte_valor")
+    .order("fecha");
+  if (error) throw new Error(mensajeDeError(error));
+  return ((data ?? []) as FilaEvento[]).map((e) => ({
+    id: e.id,
+    nombre: e.nombre,
+    direccion: e.direccion,
+    fecha: e.fecha,
+    hora: e.hora,
+    valor: e.valor,
+    transporte: e.transporte,
+    transporteSalida: e.transporte_salida,
+    transporteCupo: e.transporte_cupo,
+    transporteValor: e.transporte_valor,
+  }));
+}
+
+export async function guardarEvento(supabase: SupabaseClient, id: string | null, datos: DatosEvento): Promise<string> {
+  const { data, error } = await supabase.rpc("guardar_evento_cobro", {
+    p_id: id,
+    p_nombre: datos.nombre.trim(),
+    p_direccion: datos.direccion.trim(),
+    p_fecha: datos.fecha,
+    p_hora: datos.hora || null,
+    p_valor: datos.valor,
+    p_transporte: datos.transporte,
+    p_transporte_salida: datos.transporteSalida.trim(),
+    p_transporte_cupo: datos.transporteCupo,
+    p_transporte_valor: datos.transporteValor,
+  });
+  if (error) throw new Error(mensajeDeError(error));
+  return data as string;
+}
+
+export async function borrarEvento(supabase: SupabaseClient, id: string): Promise<void> {
+  const { error } = await supabase.rpc("borrar_evento_cobro", { p_id: id });
+  if (error) throw new Error(mensajeDeError(error));
 }

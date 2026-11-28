@@ -40,6 +40,7 @@ export default function SeccionExtras({
                 <span className="truncate font-medium text-zinc-800">{extra.concepto}</span>
                 <span className="text-xs text-zinc-500">
                   {ETIQUETA_TIPO_EXTRA[extra.tipo]} · {formatearFechaCorta(extra.fecha)}
+                  {extra.conTransporte && " · con transporte"}
                   {extra.saldo > 0 && extra.pagado > 0 && ` · pagó ${formatearPesos(extra.pagado)} de ${formatearPesos(extra.monto)}`}
                   {extra.saldo > 0 && extra.pagado === 0 && ` · ${formatearPesos(extra.monto)}`}
                 </span>
@@ -69,7 +70,7 @@ export default function SeccionExtras({
           onClick={onAgregar}
           className="mt-2 flex h-11 w-full items-center justify-center rounded-full border border-dashed border-zinc-300 bg-white text-sm text-zinc-600"
         >
-          + Agregar extra
+          + Agregar extra (evento o indumentaria)
         </button>
       )}
     </div>

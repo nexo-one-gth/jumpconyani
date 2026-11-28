@@ -16,7 +16,6 @@ export interface Seccion {
 
 export const SECCIONES: Seccion[] = [
   { id: "inicio", rotulo: "Inicio", titulo: "Inicio" },
-  { id: "eventos", rotulo: "Eventos", titulo: "Eventos y masterclasses" },
   { id: "clases", rotulo: "Clases", titulo: "Sobre las clases" },
   { id: "tienda", rotulo: "Tienda", titulo: "Tienda" },
   { id: "donde", rotulo: "Dónde", titulo: "Dónde son las clases" },

@@ -357,7 +357,9 @@ interface FilaAlumnaConRelaciones {
         cuotas: { id: string; periodo: string; vence: string; monto: number }[] | null;
       }[]
     | null;
-  extras: { id: string; tipo: TipoExtra; concepto: string; monto: number; fecha: string }[] | null;
+  extras:
+    | { id: string; tipo: TipoExtra; concepto: string; monto: number; fecha: string; evento_id: string | null; con_transporte: boolean }[]
+    | null;
   pagos:
     | { id: string; cuota_id: string | null; extra_id: string | null; monto: number; fecha_pago: string; medio: MedioPago }[]
     | null;
@@ -395,7 +397,17 @@ function aAlumna(fila: FilaAlumnaConRelaciones): Alumna {
   const extras: Extra[] = (fila.extras ?? [])
     .map((e) => {
       const pagado = pagadoPor("extraId", e.id);
-      return { id: e.id, tipo: e.tipo, concepto: e.concepto, monto: e.monto, fecha: e.fecha, pagado, saldo: e.monto - pagado };
+      return {
+        id: e.id,
+        tipo: e.tipo,
+        concepto: e.concepto,
+        monto: e.monto,
+        fecha: e.fecha,
+        eventoId: e.evento_id,
+        conTransporte: e.con_transporte,
+        pagado,
+        saldo: e.monto - pagado,
+      };
     })
     .sort((a, b) => b.fecha.localeCompare(a.fecha));
 
@@ -420,7 +432,7 @@ export async function obtenerAlumnas(supabase: SupabaseClient): Promise<Alumna[]
     .select(
       "id, nombre, telefono, notas, modalidad, monto_acordado, activa, motivo_baja, " +
         "suscripciones(id, turno_id, dias, monto, activa, cuotas(id, periodo, vence, monto)), " +
-        "extras(id, tipo, concepto, monto, fecha), " +
+        "extras(id, tipo, concepto, monto, fecha, evento_id, con_transporte), " +
         "pagos(id, cuota_id, extra_id, monto, fecha_pago, medio)"
     )
     .order("nombre");
