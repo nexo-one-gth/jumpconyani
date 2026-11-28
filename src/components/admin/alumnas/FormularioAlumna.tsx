@@ -98,7 +98,7 @@ function OpcionTurno({
                 />
               </div>
             ) : (
-              <button type="button" onClick={() => setVerExtra(true)} className="h-9 self-start text-sm font-medium text-zinc-600 underline">
+              <button type="button" onClick={() => setVerExtra(true)} className="h-11 self-start text-sm font-medium text-zinc-600 underline">
                 + Día extra
               </button>
             ))}

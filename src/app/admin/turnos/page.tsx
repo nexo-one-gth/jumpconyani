@@ -21,10 +21,11 @@ import Icono from "@/components/admin/Icono";
 import FormularioTurno from "@/components/admin/turnos/FormularioTurno";
 import AlumnasDelTurno from "@/components/admin/turnos/AlumnasDelTurno";
 
-function DatosTurno({ turno }: { turno: Turno }) {
+/** `apagado`: turno que no se da este mes y sin alumnas. Se atenúa con color (no con opacidad) para no perder contraste. */
+function DatosTurno({ turno, apagado = false }: { turno: Turno; apagado?: boolean }) {
   return (
     <span className="flex min-w-0 flex-col">
-      <span className="text-base font-medium text-marca-negro">{etiquetaTurno(turno)}</span>
+      <span className={`text-base font-medium ${apagado ? "text-zinc-500" : "text-marca-negro"}`}>{etiquetaTurno(turno)}</span>
       <span className="text-xs text-zinc-500">
         {turno.precio ? `${formatearPesos(turno.precio)} por mes` : <span className="font-semibold text-orange-700">Sin precio cargado</span>}
       </span>
@@ -56,17 +57,17 @@ function FilaTurnoMes({
       <button
         type="button"
         onClick={onVer}
-        aria-label={`Ver alumnas de ${etiquetaTurno(turno)}`}
-        className={`flex min-h-12 min-w-0 flex-1 items-center justify-between gap-2 text-left ${seDa || ocupacion > 0 ? "" : "opacity-50"}`}
+        className="flex min-h-12 min-w-0 flex-1 items-center justify-between gap-2 text-left"
       >
+        <span className="sr-only">Ver alumnas de </span>
         <span className="flex min-w-0 flex-col">
-          <DatosTurno turno={turno} />
+          <DatosTurno turno={turno} apagado={!seDa && ocupacion === 0} />
           {!seDa && ocupacion > 0 && (
             <span className="text-xs font-medium text-amber-700">Tiene alumnas: este mes no se les cobra</span>
           )}
         </span>
         <span
-          className={`flex shrink-0 items-center gap-0.5 text-sm font-medium ${ocupacion >= turno.cupo ? "text-marca-rojo" : "text-zinc-600"}`}
+          className={`flex shrink-0 items-center gap-0.5 text-sm font-medium ${ocupacion >= turno.cupo ? "text-marca-rojo" : seDa || ocupacion > 0 ? "text-zinc-600" : "text-zinc-500"}`}
         >
           {ocupacion}/{turno.cupo}
           <Icono nombre="derecha" className="h-4 w-4 text-zinc-400" />

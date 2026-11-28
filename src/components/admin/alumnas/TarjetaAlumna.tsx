@@ -161,7 +161,7 @@ export default function TarjetaAlumna({
                     href={linkWhatsapp}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex h-12 items-center justify-center rounded-full bg-green-600 px-4 text-base font-semibold text-white"
+                    className="flex h-12 items-center justify-center rounded-full bg-green-700 px-4 text-base font-semibold text-white"
                   >
                     {debe ? "Mandar recordatorio por WhatsApp" : "Escribirle por WhatsApp"}
                   </a>
@@ -203,7 +203,7 @@ export default function TarjetaAlumna({
                               type="button"
                               disabled={ocupado}
                               onClick={() => onCobrar({ tipo: "cuota", suscripcionId: s.id })}
-                              className="h-9 text-sm font-medium text-marca-negro underline disabled:opacity-60"
+                              className="h-11 text-sm font-medium text-marca-negro underline disabled:opacity-60"
                             >
                               Cobrar este turno
                             </button>
@@ -215,7 +215,7 @@ export default function TarjetaAlumna({
                               onClick={() =>
                                 onQuitarCuota(cuotaDelMes.id, `la cuota de ${nombreMesCorto(periodo)} de ${etiqueta}`)
                               }
-                              className="h-9 text-sm text-zinc-500 underline disabled:opacity-60"
+                              className="h-11 text-sm text-zinc-600 underline disabled:opacity-60"
                             >
                               No viene en {nombreMesCorto(periodo)}
                             </button>

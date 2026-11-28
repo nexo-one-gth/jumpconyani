@@ -25,7 +25,7 @@ export default function ChipsDias({
             type="button"
             onClick={() => onCambiar(activo ? elegidos.filter((d) => d !== dia.clave) : [...elegidos, dia.clave])}
             aria-pressed={activo}
-            aria-label={extra ? `${dia.etiqueta} (día extra)` : dia.etiqueta}
+            title={extra ? `${dia.etiqueta} (día extra)` : dia.etiqueta}
             className={[
               "flex h-11 min-w-11 items-center justify-center rounded-full px-3 text-sm font-medium",
               activo
@@ -36,6 +36,7 @@ export default function ChipsDias({
             ].join(" ")}
           >
             {dia.etiqueta.slice(0, 3)}
+            {extra && <span className="sr-only"> (día extra)</span>}
           </button>
         );
       })}

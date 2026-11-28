@@ -63,7 +63,7 @@ export default function AlumnasDelTurno({
             type="button"
             onClick={() => setDia(null)}
             aria-pressed={dia === null}
-            className={`h-10 rounded-full px-3 text-sm font-medium ${dia === null ? "bg-marca-negro text-white" : "border border-zinc-300 text-zinc-600"}`}
+            className={`h-11 rounded-full px-3 text-sm font-medium ${dia === null ? "bg-marca-negro text-white" : "border border-zinc-300 text-zinc-600"}`}
           >
             Todas
           </button>
@@ -78,7 +78,7 @@ export default function AlumnasDelTurno({
                 onClick={() => setDia(d.clave)}
                 aria-pressed={dia === d.clave}
                 className={[
-                  "h-10 rounded-full px-3 text-sm font-medium",
+                  "h-11 rounded-full px-3 text-sm font-medium",
                   dia === d.clave
                     ? "bg-marca-negro text-white"
                     : lleno
