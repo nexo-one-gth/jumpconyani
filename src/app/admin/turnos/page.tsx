@@ -18,6 +18,7 @@ import {
 import NavPanel from "@/components/admin/NavPanel";
 import SelectorMes from "@/components/admin/SelectorMes";
 import FormularioTurno from "@/components/admin/turnos/FormularioTurno";
+import AlumnasDelTurno from "@/components/admin/turnos/AlumnasDelTurno";
 
 function DatosTurno({ turno }: { turno: Turno }) {
   return (
@@ -31,32 +32,37 @@ function DatosTurno({ turno }: { turno: Turno }) {
 }
 
 /**
- * Un turno en un mes abierto: tocando el nombre se edita (precio, cupo, días);
- * el botón de la derecha lo habilita o deshabilita solo en ese mes.
+ * Un turno en un mes abierto: tocándolo se ven sus alumnas (y desde ahí se
+ * edita); el botón de la derecha lo habilita o deshabilita solo en ese mes.
  */
 function FilaTurnoMes({
   turno,
   ocupacion,
   seDa,
   ocupado,
-  onEditar,
+  onVer,
   onCambiarSeDa,
 }: {
   turno: Turno;
   ocupacion: number;
   seDa: boolean;
   ocupado: boolean;
-  onEditar: () => void;
+  onVer: () => void;
   onCambiarSeDa: () => void;
 }) {
   return (
     <li className="flex items-center gap-2 border-b border-zinc-100 py-2 last:border-b-0">
-      <button type="button" onClick={onEditar} className={`flex min-h-12 min-w-0 flex-1 items-center text-left ${seDa ? "" : "opacity-50"}`}>
+      <button
+        type="button"
+        onClick={onVer}
+        aria-label={`Ver alumnas de ${etiquetaTurno(turno)}`}
+        className={`flex min-h-12 min-w-0 flex-1 items-center justify-between gap-2 text-left ${seDa ? "" : "opacity-50"}`}
+      >
         <DatosTurno turno={turno} />
+        <span className={`shrink-0 text-sm font-medium ${ocupacion >= turno.cupo ? "text-marca-rojo" : "text-zinc-600"}`}>
+          {ocupacion}/{turno.cupo} ›
+        </span>
       </button>
-      <span className={`shrink-0 text-sm font-medium ${ocupacion >= turno.cupo ? "text-marca-rojo" : "text-zinc-600"}`}>
-        {ocupacion}/{turno.cupo}
-      </span>
       <button
         type="button"
         onClick={onCambiarSeDa}
@@ -80,14 +86,14 @@ function AbrirMes({
   sugeridos,
   ocupado,
   onAbrir,
-  onEditar,
+  onVer,
 }: {
   periodo: string;
   turnos: Turno[];
   sugeridos: string[];
   ocupado: boolean;
   onAbrir: (turnoIds: string[]) => void;
-  onEditar: (turno: Turno) => void;
+  onVer: (turno: Turno) => void;
 }) {
   const [elegidos, setElegidos] = useState<string[]>(sugeridos);
   const sinPrecio = turnos.filter((t) => elegidos.includes(t.id) && !t.precio).length;
@@ -114,8 +120,8 @@ function AbrirMes({
               />
               <DatosTurno turno={turno} />
             </label>
-            <button type="button" onClick={() => onEditar(turno)} className="h-11 shrink-0 px-2 text-sm text-marca-rojo underline">
-              Editar
+            <button type="button" onClick={() => onVer(turno)} className="h-11 shrink-0 px-2 text-sm text-marca-rojo underline">
+              Ver alumnas
             </button>
           </li>
         ))}
@@ -153,6 +159,7 @@ export default function PanelTurnos() {
   const [aviso, setAviso] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [editando, setEditando] = useState<Turno | "nuevo" | null>(null);
+  const [viendo, setViendo] = useState<Turno | null>(null);
   const [verInactivos, setVerInactivos] = useState(false);
   const [claveRecarga, setClaveRecarga] = useState(0);
   const recargar = useCallback(() => setClaveRecarga((c) => c + 1), []);
@@ -253,7 +260,7 @@ export default function PanelTurnos() {
           sugeridos={sugeridos}
           ocupado={ocupado}
           onAbrir={alAbrir}
-          onEditar={setEditando}
+          onVer={setViendo}
         />
       )}
 
@@ -268,7 +275,7 @@ export default function PanelTurnos() {
                 ocupacion={ocupacionTurno(turno, alumnas)}
                 seDa={seDa}
                 ocupado={ocupado}
-                onEditar={() => setEditando(turno)}
+                onVer={() => setViendo(turno)}
                 onCambiarSeDa={() => alCambiarSeDa(turno, seDa)}
               />
             );
@@ -309,6 +316,19 @@ export default function PanelTurnos() {
           + Nuevo turno
         </button>
       </div>
+
+      {viendo && (
+        <AlumnasDelTurno
+          turno={viendo}
+          alumnas={alumnas}
+          periodo={periodo}
+          onCerrar={() => setViendo(null)}
+          onEditar={() => {
+            setViendo(null);
+            setEditando(viendo);
+          }}
+        />
+      )}
 
       {editando && (
         <FormularioTurno

@@ -1,11 +1,8 @@
 // Registro único de los días de la semana, en orden fijo (lunes a domingo) y
 // con el índice que usa `Date.getDay()` de JavaScript (0 = domingo).
 //
-// Antes esto vivía adentro de paquetes.ts. Se separó acá al sumar la carga de
-// clases semanales en /admin (que también necesita un selector de días, pero
-// no tiene nada que ver con paquetes) para no depender una feature de la otra
-// ni duplicar la lista. paquetes.ts re-exporta estos mismos nombres para no
-// tener que tocar los componentes que ya los importaban de ahí.
+// Lo usan los turnos (días de la grilla y de cada alumna) y la pantalla de
+// alumnas del turno.
 
 export const DIAS_SEMANA = [
   { clave: "lunes", etiqueta: "Lunes", indiceJs: 1 },
