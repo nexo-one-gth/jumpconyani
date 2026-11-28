@@ -100,7 +100,7 @@ export default function FormularioTurno({
           <span className="text-xs font-normal text-zinc-500">Para distinguirlo, como los de chicos.</span>
         </label>
 
-        <div className="grid grid-cols-[1fr_2fr] gap-3">
+        <div className="grid grid-cols-[1fr_2fr] items-start gap-3">
           <label className="flex min-w-0 flex-col gap-1 text-sm font-medium text-zinc-700">
             Cupo
             <input
@@ -120,9 +120,9 @@ export default function FormularioTurno({
               placeholder="Sin precio"
               className="h-11 w-full rounded-xl border border-zinc-300 px-3 text-base font-normal"
             />
+            {precioNumero > 0 && <span className="text-xs font-normal text-zinc-500">{formatearPesos(precioNumero)} por mes</span>}
           </label>
         </div>
-        {precioNumero > 0 && <span className="-mt-3 text-xs text-zinc-500">{formatearPesos(precioNumero)} por mes</span>}
 
         {cambiaPrecio && alumnasConPrecioAnterior.length > 0 && (
           <label className="flex items-start gap-3 rounded-2xl bg-amber-50 p-3 text-sm text-amber-900">

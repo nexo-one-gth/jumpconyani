@@ -28,7 +28,8 @@ import type { DestinoCobro } from "./FormularioPago";
  * en el mes que se mira (más lo que deba de meses anteriores de ese turno) y,
  * si debe extras, una etiqueta aparte.
  * Tocando el nombre se abre la ficha: WhatsApp, turnos, extras, pagos,
- * editar y dar de baja. El botón "Cobrar" queda siempre a la vista.
+ * editar y dar de baja. El botón "Cobrar" queda siempre a la vista (relleno solo
+ * si hay algo pendiente; si está al día queda con contorno, para pagos adelantados).
  */
 export default function TarjetaAlumna({
   alumna,
@@ -64,6 +65,10 @@ export default function TarjetaAlumna({
   const estadoFila = suscripcion ? estadoSuscripcion(suscripcion, periodo) : estadoGeneral;
   const deuda = deudaExtras(alumna);
   const debe = necesitaCobro(estadoGeneral.tipo);
+  // El botón se destaca solo si en esta fila hay algo para cobrar (o es libre: paga cada clase).
+  const cobroPendiente = suscripcion
+    ? necesitaCobro(estadoFila.tipo) || deuda > 0
+    : debe || estadoGeneral.tipo === "libre";
   const linkWhatsapp = linkWhatsappAlumna(
     alumna,
     debe ? mensajeRecordatorio(alumna, turnosPorId, periodo) : `Hola ${alumna.nombre.split(" ")[0]}!`
@@ -109,7 +114,10 @@ export default function TarjetaAlumna({
             type="button"
             onClick={() => onCobrar(suscripcion ? { tipo: "cuota", suscripcionId: suscripcion.id } : undefined)}
             disabled={ocupado}
-            className="flex h-11 shrink-0 items-center justify-center rounded-full bg-marca-rosa px-4 text-sm font-semibold text-marca-negro disabled:opacity-60"
+            className={[
+              "flex h-11 shrink-0 items-center justify-center rounded-full px-4 text-sm font-semibold disabled:opacity-60",
+              cobroPendiente ? "bg-marca-rosa text-marca-negro" : "border border-zinc-300 text-zinc-600",
+            ].join(" ")}
           >
             Cobrar
           </button>

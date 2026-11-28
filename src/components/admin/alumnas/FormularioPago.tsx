@@ -148,6 +148,12 @@ function CobroCuota({
         </fieldset>
       )}
 
+      {mes > periodo && cuotasPendientes(suscripcion, periodo).length === 0 && suscripcion.cuotas.some((c) => c.periodo === periodo && c.saldo <= 0) && (
+        <p className="rounded-xl bg-zinc-50 p-3 text-sm text-zinc-700">
+          {capitalizar(nombreMesCorto(periodo))} ya está pago: esto queda como pago adelantado de {nombreMesCorto(mes)}.
+        </p>
+      )}
+
       {cuota && pagado > 0 && (
         <p className="rounded-xl bg-orange-50 p-3 text-sm text-orange-800">
           Ya pagó {formatearPesos(pagado)} de la cuota de {nombreMesCorto(mes)}: le quedan {formatearPesos(cuota.saldo)}.

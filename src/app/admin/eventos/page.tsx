@@ -75,7 +75,7 @@ export default function PanelEventos() {
   const pasados = (eventos ?? []).filter((e) => e.fecha_orden < hoyISO).reverse();
 
   return (
-    <main className="min-h-full px-4 py-6">
+    <main className="mx-auto w-full max-w-2xl min-h-full px-4 py-6">
       <div className="flex items-center justify-between gap-3">
         <div>
           <h1 className="font-titulo text-xl uppercase text-marca-negro">Panel de {NOMBRE_MARCA}</h1>

@@ -35,7 +35,7 @@ export default function LoginAdmin() {
   }
 
   return (
-    <main className="flex min-h-full flex-col justify-center px-4 py-10">
+    <main className="mx-auto w-full max-w-2xl flex min-h-full flex-col justify-center px-4 py-10">
       <h1 className="font-titulo text-2xl uppercase text-marca-negro">Panel de {NOMBRE_MARCA}</h1>
       <p className="mt-1 text-sm text-zinc-500">Ingresá con tu cuenta para administrar el sitio.</p>
 

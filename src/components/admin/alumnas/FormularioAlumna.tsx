@@ -222,7 +222,7 @@ export default function FormularioAlumna({
 
         {modalidad === "mensual" ? (
           <div className="flex flex-col gap-2">
-            <span className="text-sm font-medium text-zinc-700">Turnos (uno o varios, cada uno vence por separado)</span>
+            <span className="text-sm font-medium text-zinc-700">Turnos (uno o varios)</span>
             {turnosVisibles.length === 0 && (
               <p className="rounded-xl bg-zinc-50 p-3 text-sm text-zinc-500">
                 No hay turnos cargados. Crealos primero en la pantalla Turnos.

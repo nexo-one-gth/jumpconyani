@@ -38,7 +38,7 @@ export function etiquetaTurno(turno: Pick<Turno, "nombre" | "dias" | "horario">)
 }
 
 /** Orden de la lista: primero L-M-V, después M-J; dentro, por horario. */
-function compararTurnos(a: Turno, b: Turno): number {
+export function compararTurnos(a: Turno, b: Turno): number {
   const primerDia = (t: Turno) => DIAS_SEMANA.findIndex((d) => t.dias.includes(d.clave));
   return primerDia(a) - primerDia(b) || a.horario.localeCompare(b.horario) || (a.nombre ?? "").localeCompare(b.nombre ?? "");
 }

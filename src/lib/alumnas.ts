@@ -5,7 +5,7 @@
 //   (mensual o libre) y, si es libre, cuánto paga la clase suelta.
 // - `turnos`: la grilla fija (ver src/lib/turnos.ts).
 // - `suscripciones`: a qué turno va cada alumna mensual, qué días y cuánto
-//   paga por mes. Una alumna puede tener varias y cada una vence por separado.
+//   paga por mes. Una alumna puede tener varias (cada una con su cuota del mes).
 // - `cuotas`: la cuota de una suscripción en un mes calendario (ver
 //   src/lib/meses.ts). Se generan al abrir el mes. Una cuota puede tener
 //   varios pagos (parciales); lo que falta es el saldo. Vence el día 10.

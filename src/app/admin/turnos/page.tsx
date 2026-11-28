@@ -65,15 +65,22 @@ function FilaTurnoMes({
       </button>
       <button
         type="button"
+        role="switch"
         onClick={onCambiarSeDa}
         disabled={ocupado}
-        aria-pressed={seDa}
-        className={[
-          "flex h-11 w-24 shrink-0 items-center justify-center rounded-full text-sm font-semibold disabled:opacity-60",
-          seDa ? "bg-marca-negro text-white" : "border border-zinc-300 text-zinc-500",
-        ].join(" ")}
+        aria-checked={seDa}
+        aria-label={`${etiquetaTurno(turno)} se da este mes`}
+        className="flex h-11 shrink-0 items-center gap-2 pl-1 text-xs font-medium text-zinc-600 disabled:opacity-60"
       >
-        {seDa ? "Se da" : "No se da"}
+        <span className="whitespace-nowrap">{seDa ? "Se da" : "No se da"}</span>
+        <span
+          aria-hidden="true"
+          className={`relative h-6 w-10 rounded-full transition-colors duration-150 ${seDa ? "bg-marca-negro" : "bg-zinc-300"}`}
+        >
+          <span
+            className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-[left] duration-150 ${seDa ? "left-[18px]" : "left-0.5"}`}
+          />
+        </span>
       </button>
     </li>
   );
@@ -227,7 +234,7 @@ export default function PanelTurnos() {
   }
 
   return (
-    <main className="min-h-full px-4 pb-28 pt-6">
+    <main className="mx-auto w-full max-w-2xl min-h-full px-4 pb-28 pt-6">
       <h1 className="font-titulo text-xl uppercase text-marca-negro">Panel de {NOMBRE_MARCA}</h1>
       <p className="text-sm text-zinc-500">Turnos: qué se da cada mes, con cupo y precio</p>
 

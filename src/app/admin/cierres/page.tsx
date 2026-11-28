@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { crearClienteSupabase } from "@/lib/supabase/client";
 import { NOMBRE_MARCA } from "@/lib/contacto";
 import { formatearPesos, obtenerAlumnas, type Alumna } from "@/lib/alumnas";
-import { etiquetaTurno, obtenerTurnos, type Turno } from "@/lib/turnos";
+import { compararTurnos, etiquetaTurno, obtenerTurnos, type Turno } from "@/lib/turnos";
 import { capitalizar, nombreMes, obtenerMeses, periodoActual, type MesAbierto } from "@/lib/meses";
 import { calcularCierres, type CierreMes } from "@/lib/cierres";
 import NavPanel from "@/components/admin/NavPanel";
@@ -43,18 +43,25 @@ function Avance({ cobrado, esperado }: { cobrado: number; esperado: number }) {
 function TarjetaCierre({ cierre, turnosPorId }: { cierre: CierreMes; turnosPorId: Map<string, Turno> }) {
   const [abierta, setAbierta] = useState(cierre.periodo === periodoActual());
   const enCurso = cierre.periodo === periodoActual();
+  // Mismo orden que en Turnos y Alumnas.
   const porTurno = [...cierre.porTurno].sort((a, b) => {
     const ta = turnosPorId.get(a.turnoId);
     const tb = turnosPorId.get(b.turnoId);
-    return (ta ? etiquetaTurno(ta) : "").localeCompare(tb ? etiquetaTurno(tb) : "");
+    if (!ta || !tb) return ta ? -1 : tb ? 1 : 0;
+    return compararTurnos(ta, tb);
   });
 
   return (
     <li className="rounded-2xl border border-zinc-200 p-3">
       <button type="button" onClick={() => setAbierta((a) => !a)} aria-expanded={abierta} className="flex w-full flex-col gap-2 text-left">
-        <span className="flex items-baseline justify-between gap-2">
-          <span className="text-base font-semibold text-marca-negro">{capitalizar(nombreMes(cierre.periodo))}</span>
-          <span className="text-xs text-zinc-500">
+        <span className="flex flex-col gap-0.5">
+          <span className="flex items-center gap-1.5 text-base font-semibold text-marca-negro">
+            <span aria-hidden="true" className={`text-xs text-zinc-400 transition-transform duration-150 ${abierta ? "rotate-90" : ""}`}>
+              ▶
+            </span>
+            {capitalizar(nombreMes(cierre.periodo))}
+          </span>
+          <span className="pl-[18px] text-xs text-zinc-500">
             {[
               enCurso ? "En curso" : !cierre.abierto ? "Sin abrir" : null,
               cierre.cuotas > 0 ? `${cierre.pagas}/${cierre.cuotas} cuotas pagas` : null,
@@ -82,20 +89,28 @@ function TarjetaCierre({ cierre, turnosPorId }: { cierre: CierreMes; turnosPorId
           <div>
             <p className="text-xs font-semibold uppercase text-zinc-500">Entró en el mes</p>
             <p className="mt-0.5 text-xs text-zinc-500">Todo lo cobrado con fecha de este mes, sea de la cuota que sea.</p>
-            <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-zinc-700">
-              <dt>Total</dt>
-              <dd className="text-right font-semibold text-marca-negro">{formatearPesos(cierre.caja.total)}</dd>
-              <dt>Efectivo</dt>
-              <dd className="text-right">{formatearPesos(cierre.caja.efectivo)}</dd>
-              <dt>Transferencia</dt>
-              <dd className="text-right">{formatearPesos(cierre.caja.transferencia)}</dd>
-              <dt className="text-zinc-500">Cuotas</dt>
-              <dd className="text-right text-zinc-500">{formatearPesos(cierre.caja.cuotas)}</dd>
-              <dt className="text-zinc-500">Clases sueltas</dt>
-              <dd className="text-right text-zinc-500">{formatearPesos(cierre.caja.clases)}</dd>
-              <dt className="text-zinc-500">Extras</dt>
-              <dd className="text-right text-zinc-500">{formatearPesos(cierre.caja.extras)}</dd>
-            </dl>
+            <p className="mt-2 flex justify-between font-semibold text-marca-negro">
+              <span>Total</span>
+              <span>{formatearPesos(cierre.caja.total)}</span>
+            </p>
+            <div className="mt-3 grid items-start gap-3 text-zinc-700 sm:grid-cols-2 sm:gap-6">
+              <dl className="grid grid-cols-[1fr_auto] content-start gap-x-2 gap-y-1">
+                <dt className="col-span-2 text-xs text-zinc-500">Cómo pagaron</dt>
+                <dt>Efectivo</dt>
+                <dd className="text-right">{formatearPesos(cierre.caja.efectivo)}</dd>
+                <dt>Transferencia</dt>
+                <dd className="text-right">{formatearPesos(cierre.caja.transferencia)}</dd>
+              </dl>
+              <dl className="grid grid-cols-[1fr_auto] content-start gap-x-2 gap-y-1">
+                <dt className="col-span-2 text-xs text-zinc-500">Qué pagaron</dt>
+                <dt>Cuotas</dt>
+                <dd className="text-right">{formatearPesos(cierre.caja.cuotas)}</dd>
+                <dt>Clases</dt>
+                <dd className="text-right">{formatearPesos(cierre.caja.clases)}</dd>
+                <dt>Extras</dt>
+                <dd className="text-right">{formatearPesos(cierre.caja.extras)}</dd>
+              </dl>
+            </div>
           </div>
 
           {porTurno.length > 0 && (
@@ -170,7 +185,7 @@ export default function PanelCierres() {
   const cierres = useMemo(() => (alumnas ? calcularCierres(alumnas, meses) : []), [alumnas, meses]);
 
   return (
-    <main className="min-h-full px-4 pb-10 pt-6">
+    <main className="mx-auto w-full max-w-2xl min-h-full px-4 pb-10 pt-6">
       <h1 className="font-titulo text-xl uppercase text-marca-negro">Panel de {NOMBRE_MARCA}</h1>
       <p className="text-sm text-zinc-500">Cierres: cuánto se esperaba, cuánto entró y quién debe, mes a mes</p>
 
