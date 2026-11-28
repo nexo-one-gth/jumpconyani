@@ -21,7 +21,14 @@ function suscripcionesIniciales(alumna: Alumna | null): Record<string, Suscripci
   return resultado;
 }
 
-/** Un turno de la grilla para sumar o sacar de la ficha. Al elegirlo se abren los días y el monto. */
+// Días que se pueden sumar como extra (fuera del turno, al mismo horario). Domingo no.
+const DIAS_POSIBLES = DIAS_SEMANA.filter((d) => d.clave !== "domingo");
+
+/**
+ * Un turno de la grilla para sumar o sacar de la ficha. Al elegirlo se abren
+ * los días y el monto. Además de los días del turno, se pueden sumar días
+ * extra al mismo horario (ocupan un lugar del cupo de ese día).
+ */
 function OpcionTurno({
   turno,
   ocupacion,
@@ -35,6 +42,9 @@ function OpcionTurno({
 }) {
   const completo = ocupacion >= turno.cupo && !elegida;
   const diasDelTurno = DIAS_SEMANA.filter((d) => turno.dias.includes(d.clave));
+  const diasFueraDelTurno = DIAS_POSIBLES.filter((d) => !turno.dias.includes(d.clave));
+  const extrasElegidos = (elegida?.dias ?? []).filter((d) => !turno.dias.includes(d));
+  const [verExtra, setVerExtra] = useState(extrasElegidos.length > 0);
 
   return (
     <div className={`rounded-2xl border ${elegida ? "border-marca-negro" : "border-zinc-200"}`}>
@@ -65,8 +75,32 @@ function OpcionTurno({
       {elegida && (
         <div className="flex flex-col gap-2 px-3 pb-3">
           {diasDelTurno.length > 1 && (
-            <ChipsDias opciones={diasDelTurno} elegidos={elegida.dias} onCambiar={(dias) => onCambiar({ ...elegida, dias })} />
+            <ChipsDias
+              opciones={diasDelTurno}
+              elegidos={elegida.dias.filter((d) => turno.dias.includes(d))}
+              onCambiar={(dias) => onCambiar({ ...elegida, dias: [...dias, ...extrasElegidos] })}
+            />
           )}
+          {diasFueraDelTurno.length > 0 &&
+            (verExtra ? (
+              <div className="flex flex-col gap-1">
+                <span className="text-xs font-medium text-zinc-600">
+                  Días extra a las {turno.horario} (ocupan un lugar ese día)
+                </span>
+                <ChipsDias
+                  extra
+                  opciones={diasFueraDelTurno}
+                  elegidos={extrasElegidos}
+                  onCambiar={(extras) =>
+                    onCambiar({ ...elegida, dias: [...elegida.dias.filter((d) => turno.dias.includes(d)), ...extras] })
+                  }
+                />
+              </div>
+            ) : (
+              <button type="button" onClick={() => setVerExtra(true)} className="h-9 self-start text-sm font-medium text-zinc-600 underline">
+                + Día extra
+              </button>
+            ))}
           <label className="flex flex-col gap-1 text-xs font-medium text-zinc-600">
             Cuánto paga por mes
             <input

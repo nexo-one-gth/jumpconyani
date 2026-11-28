@@ -43,7 +43,10 @@ export default function AlumnasDelTurno({
     })
     .sort((a, b) => a.alumna.nombre.localeCompare(b.alumna.nombre, "es"));
 
-  const diasDelTurno = DIAS_SEMANA.filter((d) => turno.dias.includes(d.clave));
+  // Días del turno y días extra que tenga alguna alumna (también ocupan cupo).
+  const diasConClase = DIAS_SEMANA.filter(
+    (d) => turno.dias.includes(d.clave) || inscriptas.some((i) => i.suscripcion.dias.includes(d.clave))
+  );
   const porDia = (clave: string) => inscriptas.filter((i) => i.suscripcion.dias.includes(clave)).length;
   const visibles = dia ? inscriptas.filter((i) => i.suscripcion.dias.includes(dia)) : inscriptas;
 
@@ -54,7 +57,7 @@ export default function AlumnasDelTurno({
         {turno.precio ? ` · ${formatearPesos(turno.precio)} por mes` : ""}
       </p>
 
-      {diasDelTurno.length > 1 && inscriptas.length > 0 && (
+      {diasConClase.length > 1 && inscriptas.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Filtrar por día">
           <button
             type="button"
@@ -64,9 +67,10 @@ export default function AlumnasDelTurno({
           >
             Todas
           </button>
-          {diasDelTurno.map((d) => {
+          {diasConClase.map((d) => {
             const cantidad = porDia(d.clave);
             const lleno = cantidad >= turno.cupo;
+            const esExtra = !turno.dias.includes(d.clave);
             return (
               <button
                 key={d.clave}
@@ -75,8 +79,15 @@ export default function AlumnasDelTurno({
                 aria-pressed={dia === d.clave}
                 className={[
                   "h-10 rounded-full px-3 text-sm font-medium",
-                  dia === d.clave ? "bg-marca-negro text-white" : lleno ? "border border-red-200 text-marca-rojo" : "border border-zinc-300 text-zinc-600",
+                  dia === d.clave
+                    ? "bg-marca-negro text-white"
+                    : lleno
+                      ? "border border-red-200 text-marca-rojo"
+                      : esExtra
+                        ? "border border-dashed border-zinc-400 text-zinc-600"
+                        : "border border-zinc-300 text-zinc-600",
                 ].join(" ")}
+                title={esExtra ? "Día extra (no es del turno)" : undefined}
               >
                 {d.etiqueta.slice(0, 3)} {cantidad}/{turno.cupo}
               </button>
@@ -93,13 +104,16 @@ export default function AlumnasDelTurno({
         <ul className="mt-3">
           {visibles.map(({ alumna, suscripcion }) => {
             const whatsapp = linkWhatsappAlumna(alumna, `Hola ${alumna.nombre.split(" ")[0]}!`);
-            const vieneTodos = turno.dias.every((d) => suscripcion.dias.includes(d));
+            const extras = suscripcion.dias.filter((d) => !turno.dias.includes(d));
+            const vieneTodos = extras.length === 0 && turno.dias.every((d) => suscripcion.dias.includes(d));
             return (
               <li key={alumna.id} className="flex items-center gap-2 border-b border-zinc-100 py-2 last:border-b-0">
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="truncate text-base font-medium text-marca-negro">{alumna.nombre}</span>
                   <span className="text-xs text-zinc-500">
-                    {vieneTodos ? "Todos los días" : diasCortos(suscripcion.dias)} · {formatearPesos(suscripcion.monto)}/mes
+                    {vieneTodos ? "Todos los días" : diasCortos(suscripcion.dias)}
+                    {extras.length > 0 && ` (${extras.length === 1 ? "1 día extra" : `${extras.length} días extra`})`} ·{" "}
+                    {formatearPesos(suscripcion.monto)}/mes
                   </span>
                   <span>
                     <InsigniaEstado estado={estadoSuscripcion(suscripcion, periodo)} />

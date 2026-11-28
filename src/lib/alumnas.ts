@@ -21,7 +21,8 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { mensajeDeError } from "@/lib/errores";
-import { abreviarDias, etiquetaTurno, type Turno } from "@/lib/turnos";
+import { etiquetaTurno, type Turno } from "@/lib/turnos";
+import { DIAS_SEMANA } from "@/lib/dias";
 import type { Extra, TipoExtra } from "@/lib/extras";
 import { nombreMesCorto } from "@/lib/meses";
 
@@ -273,8 +274,11 @@ export function agruparPorTurno(
 }
 
 /** Días de una suscripción, abreviados: "L, V". */
+/** Días de una alumna: "Lun, Mié, Vie" (con tres letras: "M" sería martes o miércoles). */
 export function diasCortos(dias: string[]): string {
-  return abreviarDias(dias).replaceAll("-", ", ");
+  return DIAS_SEMANA.filter((d) => dias.includes(d.clave))
+    .map((d) => d.etiqueta.slice(0, 3))
+    .join(", ");
 }
 
 // ---------- WhatsApp a la alumna ----------
