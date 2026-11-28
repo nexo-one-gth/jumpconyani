@@ -49,7 +49,7 @@ export default function LoginAdmin() {
             required
             value={email}
             onChange={(evento) => setEmail(evento.target.value)}
-            className="h-12 rounded-xl border border-zinc-300 px-3 text-base"
+            className="h-12 rounded-xl border border-zinc-300 bg-white px-3 text-base"
           />
         </label>
 
@@ -61,7 +61,7 @@ export default function LoginAdmin() {
             required
             value={contrasena}
             onChange={(evento) => setContrasena(evento.target.value)}
-            className="h-12 rounded-xl border border-zinc-300 px-3 text-base"
+            className="h-12 rounded-xl border border-zinc-300 bg-white px-3 text-base"
           />
         </label>
 

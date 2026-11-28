@@ -247,7 +247,7 @@ export default function PanelAlumnas() {
         onChange={(e) => setBusqueda(e.target.value)}
         placeholder="Buscar alumna"
         aria-label="Buscar alumna por nombre"
-        className="mt-4 h-11 w-full rounded-full border border-zinc-300 px-4 text-base"
+        className="mt-4 h-11 w-full rounded-full border border-zinc-300 bg-white px-4 text-base"
       />
 
       <div className="mt-3 flex gap-2">
