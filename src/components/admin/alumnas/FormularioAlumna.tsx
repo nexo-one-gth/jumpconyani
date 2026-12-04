@@ -139,7 +139,6 @@ export default function FormularioAlumna({
   onGuardada: () => void;
 }) {
   const [nombre, setNombre] = useState(alumna?.nombre ?? "");
-  const [telefono, setTelefono] = useState(alumna?.telefono ?? "");
   const [notas, setNotas] = useState(alumna?.notas ?? "");
   const [modalidad, setModalidad] = useState<Modalidad>(alumna?.modalidad ?? "mensual");
   const [precioClase, setPrecioClase] = useState(alumna?.precioClase ? String(alumna.precioClase) : "");
@@ -164,10 +163,6 @@ export default function FormularioAlumna({
     setError(null);
 
     const elegidas = Object.entries(suscripciones);
-    if (!telefono.trim()) {
-      setError("Falta el celular.");
-      return;
-    }
     if (modalidad === "mensual") {
       if (elegidas.length === 0) {
         setError("Elegí al menos un turno.");
@@ -190,7 +185,8 @@ export default function FormularioAlumna({
     try {
       await guardarAlumna(supabase, alumna?.id ?? null, {
         nombre,
-        telefono,
+        // El celular no se pide por ahora: se conserva el que ya tenga cargado.
+        telefono: alumna?.telefono ?? "",
         notas,
         modalidad,
         precioClase: parsearPesos(precioClase),
@@ -217,21 +213,6 @@ export default function FormularioAlumna({
             placeholder="Flor Gómez"
             className="h-11 rounded-xl border border-zinc-300 px-3 text-base font-normal"
           />
-        </label>
-
-        <label className="flex flex-col gap-1 text-sm font-medium text-zinc-700">
-          Celular
-          <input
-            type="tel"
-            inputMode="tel"
-            required
-            autoComplete="off"
-            value={telefono}
-            onChange={(e) => setTelefono(e.target.value)}
-            placeholder="11 5064 6411"
-            className="h-11 rounded-xl border border-zinc-300 px-3 text-base font-normal"
-          />
-          <span className="text-xs font-normal text-zinc-500">Para el WhatsApp. En Kids, el de la mamá o el papá.</span>
         </label>
 
         <div className="flex flex-col gap-1">

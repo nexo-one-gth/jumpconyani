@@ -139,7 +139,7 @@ export default function TarjetaAlumna({
                   <span className="text-zinc-500">Baja{alumna.motivoBaja ? `: ${alumna.motivoBaja}` : " (sin motivo)"}</span>
                 )}
               </span>
-              <span className="text-zinc-600">{alumna.telefono}</span>
+              {alumna.telefono && <span className="text-zinc-600">{alumna.telefono}</span>}
               {alumna.notas && <span className="text-zinc-600">{alumna.notas}</span>}
             </div>
 
